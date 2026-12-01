@@ -1,4 +1,10 @@
-import type { WrapRenderer } from "./renderer";
+/** Anything that can draw a frame at a given time: both wrap-up styles implement this. */
+export interface FrameRenderer {
+  readonly W: number;
+  readonly H: number;
+  readonly duration: number;
+  render(ctx: CanvasRenderingContext2D, time: number): void;
+}
 
 export interface ExportResult {
   blob: Blob;
@@ -14,7 +20,7 @@ const FPS = 30;
  * falls back to real-time MediaRecorder capture where WebCodecs isn't available.
  */
 export async function exportVideo(
-  renderer: WrapRenderer,
+  renderer: FrameRenderer,
   onProgress: (fraction: number) => void,
   signal: AbortSignal
 ): Promise<ExportResult> {
@@ -68,7 +74,7 @@ export async function exportVideo(
 async function recordRealtime(
   canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
-  renderer: WrapRenderer,
+  renderer: FrameRenderer,
   onProgress: (f: number) => void,
   signal: AbortSignal
 ): Promise<ExportResult> {

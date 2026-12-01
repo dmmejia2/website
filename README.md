@@ -52,6 +52,7 @@ A standalone prototype page (its own look, not linked from the nav) that turns a
 - Video renders on a canvas and encodes to H.264 MP4 with WebCodecs (`mediabunny`), with a real-time MediaRecorder fallback.
 - Nothing is stored server-side; “Save trips to Excel” exports what you entered so you can re-import later.
 - `/travel/?sample` loads the sample itinerary on open.
+- **Version B** (`/travel/v2/`, “Travel Journal”) is a second full interface for comparison: light paper/journal look, ticket ledger, phone preview with chapters, a magazine-style recap, and its own video style (flat map, boarding passes, passport stamps, departure board). Page: `travel/v2/index.html` + `src/travel/journal.ts`; video: `src/travel/renderer-journal.ts`. It shares the importer, stats, template and exporter with Version A.
 - Airport data in `public/travel/places.json` comes from OurAirports (public domain); regenerate with `scripts/build-travel-places.mjs`.
 
 ## Hosting (Vercel)

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="description" content="Travel Wrap-Up, journal edition: turn your trips into a year-in-travel story and video." />
+    <meta name="theme-color" content="#f2eada" />
+    <title>Travel Journal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,800;0,9..144,900;1,9..144,500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <header class="jb-top">
+      <a class="jb-brand" href="/travel/v2/">Travel <em>Journal</em></a>
+      <span class="jb-pill">Version B</span>
+      <nav class="jb-top-links">
+        <a href="/travel/">Compare with Version A</a>
+        <a href="/">Daniel M. Mejia</a>
+      </nav>
+    </header>
+
+    <!-- Empty state -->
+    <section class="jb-cover" id="cover">
+      <div class="jb-cover-copy">
+        <p class="jb-mono">Your year, stamped and printed</p>
+        <h1>Every trip,<br /><em>one story.</em></h1>
+        <p class="jb-lede">
+          Load your flights, buses, trains and road trips. We'll turn them into a boarding-pass journey across the map, a passport
+          full of stamps, and a video ready for Instagram.
+        </p>
+      </div>
+      <div class="jb-cover-tickets">
+        <label class="jb-ticket jb-ticket-drop" id="drop-zone">
+          <input type="file" id="file-input" accept=".xlsx,.csv,.txt" hidden />
+          <span class="jb-ticket-kind">Import</span>
+          <strong>Drop your spreadsheet</strong>
+          <span>.xlsx or .csv · or click to choose</span>
+          <span class="jb-ticket-stub" aria-hidden="true">XLSX</span>
+        </label>
+        <button type="button" class="jb-ticket" id="btn-sample">
+          <span class="jb-ticket-kind">Try it</span>
+          <strong>Use sample trips</strong>
+          <span>55 legs · 2025–2026 · fictional</span>
+          <span class="jb-ticket-stub" aria-hidden="true">DEMO</span>
+        </button>
+        <button type="button" class="jb-ticket" id="btn-template">
+          <span class="jb-ticket-kind">Template</span>
+          <strong>Download the Excel template</strong>
+          <span>Only Date, From and To are required</span>
+          <span class="jb-ticket-stub" aria-hidden="true">GET</span>
+        </button>
+        <button type="button" class="jb-ticket jb-ticket-plain" id="btn-add-empty">
+          <span class="jb-ticket-kind">By hand</span>
+          <strong>Add trips one at a time</strong>
+          <span>Flights, buses, trains, drives</span>
+          <span class="jb-ticket-stub" aria-hidden="true">+</span>
+        </button>
+      </div>
+    </section>
+
+    <div class="jb-toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <!-- Workspace -->
+    <main class="jb-work" id="work" hidden>
+      <aside class="jb-ledger" aria-labelledby="ledger-h">
+        <div class="jb-ledger-head">
+          <h2 id="ledger-h">Ledger <span id="trip-count"></span></h2>
+          <button type="button" class="jb-btn jb-btn-ink" id="btn-add">+ Add trip</button>
+        </div>
+        <div class="jb-filter" id="mode-filter" role="group" aria-label="Filter by mode"></div>
+        <ol class="jb-stubs" id="stubs"></ol>
+        <div class="jb-ledger-foot">
+          <label class="jb-btn jb-btn-line">Import more<input type="file" id="file-input-2" accept=".xlsx,.csv,.txt" hidden /></label>
+          <button type="button" class="jb-btn jb-btn-line" id="btn-export-trips">Save to Excel</button>
+          <button type="button" class="jb-btn jb-btn-line" id="btn-sample-xlsx">Sample .xlsx</button>
+          <button type="button" class="jb-btn jb-btn-quiet" id="btn-clear">Clear</button>
+        </div>
+      </aside>
+
+      <section class="jb-stage" aria-label="Video preview">
+        <div class="jb-phone" id="phone">
+          <canvas id="preview"></canvas>
+          <div class="jb-loading" id="preview-loading">Unfolding the map…</div>
+          <button type="button" class="jb-play-overlay" id="play-overlay" aria-label="Play">
+            <svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4.5v15l13-7.5z" /></svg>
+          </button>
+        </div>
+        <div class="jb-transport">
+          <button type="button" class="jb-round" id="btn-play" aria-label="Play">
+            <svg class="i-play" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4.5v15l13-7.5z" /></svg>
+            <svg class="i-pause" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4h4v16H6zm8 0h4v16h-4z" /></svg>
+          </button>
+          <div class="jb-track" id="track">
+            <div class="jb-track-fill" id="track-fill"></div>
+            <div class="jb-track-marks" id="track-marks"></div>
+            <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Seek" />
+          </div>
+          <span class="jb-time" id="time">0:00</span>
+        </div>
+        <div class="jb-chapters" id="chapters" aria-label="Chapters"></div>
+      </section>
+
+      <aside class="jb-side">
+        <div class="jb-card">
+          <h3>Edition</h3>
+          <div class="jb-field">
+            <span>Year</span>
+            <div class="jb-seg" id="year-seg" role="radiogroup" aria-label="Year"></div>
+          </div>
+          <label class="jb-field">
+            <span>Passenger name</span>
+            <input id="opt-name" value="Daniel" maxlength="24" />
+          </label>
+          <div class="jb-field">
+            <span>Format</span>
+            <div class="jb-seg" id="opt-format" role="radiogroup" aria-label="Format">
+              <button type="button" data-v="1080x1920" aria-pressed="true">9:16</button>
+              <button type="button" data-v="1080x1350">4:5</button>
+              <button type="button" data-v="1080x1080">1:1</button>
+            </div>
+          </div>
+          <div class="jb-field">
+            <span>Length</span>
+            <div class="jb-seg" id="opt-length" role="radiogroup" aria-label="Length">
+              <button type="button" data-v="short">Short</button>
+              <button type="button" data-v="standard" aria-pressed="true">Standard</button>
+              <button type="button" data-v="long">Long</button>
+            </div>
+          </div>
+          <div class="jb-field">
+            <span>Map pace</span>
+            <div class="jb-seg" id="opt-pace" role="radiogroup" aria-label="Map pace">
+              <button type="button" data-v="0.7">Slow</button>
+              <button type="button" data-v="1" aria-pressed="true">Normal</button>
+              <button type="button" data-v="1.5">Fast</button>
+            </div>
+          </div>
+        </div>
+        <div class="jb-card jb-card-ink">
+          <h3>Print it</h3>
+          <button type="button" class="jb-btn jb-btn-red jb-btn-block" id="btn-video">Download video</button>
+          <button type="button" class="jb-btn jb-btn-cream jb-btn-block" id="btn-poster">Download passport page</button>
+          <div class="jb-progress" id="export-progress" hidden>
+            <div class="jb-progress-bar"><span id="export-bar"></span></div>
+            <div class="jb-progress-row"><span id="export-label">Printing…</span><button type="button" id="btn-cancel">Cancel</button></div>
+          </div>
+          <p class="jb-note" id="export-note">MP4 at 1080p, 30 fps. Ready for Reels, Stories or feed.</p>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Recap -->
+    <section class="jb-recap" id="recap" hidden aria-labelledby="recap-h">
+      <p class="jb-mono" id="recap-kicker">The recap</p>
+      <h2 id="recap-h"></h2>
+      <canvas class="jb-routes" id="routes-map" aria-label="Map of all routes"></canvas>
+      <div class="jb-legend" id="legend"></div>
+      <div class="jb-figures" id="figures"></div>
+      <div class="jb-recap-grid">
+        <div class="jb-board-wrap">
+          <h3>Departure board</h3>
+          <table class="jb-board" id="board"></table>
+        </div>
+        <div>
+          <h3>Calendar</h3>
+          <div class="jb-cal" id="cal"></div>
+          <h3>Passport stamps</h3>
+          <div class="jb-stamps" id="stamps"></div>
+        </div>
+        <div class="jb-receipt" id="receipt"></div>
+      </div>
+    </section>
+
+    <dialog class="jb-dialog" id="add-dialog" aria-labelledby="add-h">
+      <form method="dialog" id="add-form" autocomplete="off">
+        <div class="jb-dialog-head">
+          <h2 id="add-h">New ticket</h2>
+          <button type="button" class="jb-x" id="add-close" aria-label="Close">×</button>
+        </div>
+        <div class="jb-modes" role="radiogroup" aria-label="Mode">
+          <label><input type="radio" name="mode" value="flight" checked /><span>Flight</span></label>
+          <label><input type="radio" name="mode" value="train" /><span>Train</span></label>
+          <label><input type="radio" name="mode" value="bus" /><span>Bus</span></label>
+          <label><input type="radio" name="mode" value="car" /><span>Car</span></label>
+          <label><input type="radio" name="mode" value="boat" /><span>Boat</span></label>
+          <label><input type="radio" name="mode" value="other" /><span>Other</span></label>
+        </div>
+        <div class="jb-od">
+          <label>From<input name="from" list="airport-list" placeholder="ELP" required /><small data-resolve="from"></small></label>
+          <span class="jb-od-arrow" aria-hidden="true">→</span>
+          <label>To<input name="to" list="airport-list" placeholder="MAD" required /><small data-resolve="to"></small></label>
+        </div>
+        <div class="jb-grid">
+          <label>Date<input type="date" name="date" required /></label>
+          <label>Departs<input type="time" name="departTime" /></label>
+          <label>Arrives<input type="time" name="arriveTime" /></label>
+          <label>Carrier<input name="carrier" placeholder="American Airlines" /></label>
+          <label>Flight / route #<input name="number" placeholder="AA 36" /></label>
+          <label>Seat<input name="seat" placeholder="21A" /></label>
+          <label>Class<input name="cabin" placeholder="Economy" /></label>
+          <label>Aircraft / vehicle<input name="vehicle" placeholder="Boeing 787-9" /></label>
+          <label>Trip name<input name="tripName" placeholder="Europe summer" /></label>
+          <label class="jb-wide">Notes<input name="notes" /></label>
+        </div>
+        <p class="jb-form-error" id="add-error" role="alert"></p>
+        <div class="jb-dialog-foot">
+          <label class="jb-check"><input type="checkbox" id="add-another" checked /> Keep open to add the next leg</label>
+          <button type="submit" class="jb-btn jb-btn-red" value="add">Print ticket</button>
+        </div>
+      </form>
+    </dialog>
+    <datalist id="airport-list"></datalist>
+
+    <footer class="jb-foot">
+      Airport data: <a href="https://ourairports.com/data/" rel="noopener">OurAirports</a> (public domain) · Map: Natural Earth via world-atlas ·
+      Distances are great-circle (roads add ~25%); times are estimated when not given.
+    </footer>
+
+    <script type="module" src="/src/travel/journal.ts"></script>
+  </body>
+</html>

@@ -53,7 +53,7 @@ export const MODE_COLOR: Record<Mode, string> = {
 const FONT = "Archivo, 'Plus Jakarta Sans', system-ui, sans-serif";
 const BG = "#060A1C";
 
-const ICONS: Record<Mode, string> = {
+export const ICONS: Record<Mode, string> = {
   flight:
     "M12 1.5c.9 0 1.6.8 1.6 1.7v5.7l8.4 5v2.2l-8.4-2.6v4.9l2.6 1.9v1.8L12 21l-4.2 1.1v-1.8l2.6-1.9v-4.9L2 16.1v-2.2l8.4-5V3.2c0-.9.7-1.7 1.6-1.7z",
   car: "M5 11l1.6-4.6A2 2 0 0 1 8.5 5h7a2 2 0 0 1 1.9 1.4L19 11h.5A1.5 1.5 0 0 1 21 12.5V17a1 1 0 0 1-1 1h-1v1.5a1.5 1.5 0 0 1-3 0V18H8v1.5a1.5 1.5 0 0 1-3 0V18H4a1 1 0 0 1-1-1v-4.5A1.5 1.5 0 0 1 4.5 11H5zm2.2 0h9.6l-1.2-3.4a1 1 0 0 0-.9-.6H9.3a1 1 0 0 0-.9.6L7.2 11zM6.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm11 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",

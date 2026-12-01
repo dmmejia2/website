@@ -11,6 +11,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, "index.html"),
         travel: resolve(__dirname, "travel/index.html"),
+        travelJournal: resolve(__dirname, "travel/v2/index.html"),
       },
     },
   },
