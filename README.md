@@ -53,6 +53,7 @@ A standalone prototype page (its own look, not linked from the nav) that turns a
 - Nothing is stored server-side; “Save trips to Excel” exports what you entered so you can re-import later.
 - `/travel/?sample` loads the sample itinerary on open.
 - **Version B** (`/travel/v2/`, “Travel Journal”) is a second full interface for comparison: light paper/journal look, ticket ledger, phone preview with chapters, a magazine-style recap, and its own video style (flat map, boarding passes, passport stamps, departure board). Page: `travel/v2/index.html` + `src/travel/journal.ts`; video: `src/travel/renderer-journal.ts`. It shares the importer, stats, template and exporter with Version A.
+- **Version C** (`/travel/v3/`) combines A and B: A's dark neon look with every component from both. Video style picker (Fusion A+B, Globe A, Journal B); the Fusion video (`src/travel/renderer-c.ts`) puts B's boarding passes, odometer, stamps, departure board, receipt and luggage tag on A's globe and gradient slides, and ends with A's summary plus a passport page. The page (`src/travel/fusion.ts`) has ticket/table trip views, search and mode filters, an add-trip dialog, chapters, a recap with A's highlight cards and B's route map, board, calendar, stamps and receipt, and optional “remember my trips in this browser”.
 - Airport data in `public/travel/places.json` comes from OurAirports (public domain); regenerate with `scripts/build-travel-places.mjs`.
 
 ## Hosting (Vercel)

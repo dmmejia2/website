@@ -39,6 +39,23 @@ export interface RenderOptions {
   name: string;
   /** Journey playback pace multiplier: 0.6 slow … 1.6 fast. */
   pace: number;
+  /** Version C hooks (Version A leaves these unset). "none" draws the globe without A's text overlay. */
+  hud?: "full" | "none";
+  /** Vertical globe center as a fraction of height. */
+  globeY?: number;
+  /** Multiplier on the globe's on-screen size. */
+  globeScale?: number;
+}
+
+/** What is happening on the journey at a given moment, for overlays drawn by another renderer. */
+export interface JourneyState {
+  trip?: Trip;
+  legIndex: number;
+  legCount: number;
+  q: number;
+  overview: boolean;
+  miles: number;
+  countries: number;
 }
 
 export const MODE_COLOR: Record<Mode, string> = {
@@ -199,8 +216,8 @@ export class WrapRenderer {
     this.W = opts.width;
     this.H = opts.height;
     this.tall = this.H / this.W > 1.45;
-    this.viewR = this.tall ? 0.42 * this.W : this.H / this.W > 1.15 ? 0.36 * this.W : 0.3 * this.W;
-    this.globeC = [this.W / 2, this.tall ? this.H * 0.53 : this.H * 0.55];
+    this.viewR = (this.tall ? 0.42 * this.W : this.H / this.W > 1.15 ? 0.36 * this.W : 0.3 * this.W) * (opts.globeScale ?? 1);
+    this.globeC = [this.W / 2, opts.globeY != null ? this.H * opts.globeY : this.tall ? this.H * 0.53 : this.H * 0.55];
     const rnd = seeded(7);
     for (let i = 0; i < 180; i++) this.stars.push({ x: rnd() * this.W, y: rnd() * this.H, r: 0.6 + rnd() * 1.8, a: 0.2 + rnd() * 0.6 });
     const first = stats.trips[0];
@@ -798,7 +815,95 @@ export class WrapRenderer {
     this.drawPlaces(ctx, cam, rot, legIdx, local < this.journeyLegTime ? leg : undefined, q);
     if (leg && local < this.journeyLegTime && local >= this.legs[0].start) this.drawVehicle(ctx, cam, rot, leg, q);
 
-    this.drawJourneyHud(ctx, local, leg, q, legIdx);
+    if (this.opts.hud !== "none") this.drawJourneyHud(ctx, local, leg, q, legIdx);
+  }
+
+  /* ---------------- Public hooks used by Version C ---------------- */
+
+  private static readonly SLIDE_LABEL: Record<string, string> = {
+    miles: "Distance",
+    time: "Time",
+    places: "Places",
+    airport: "Top airport",
+    route: "Route",
+    longest: "Longest",
+    month: "Busiest month",
+    farthest: "Farthest",
+    carrier: "Carriers",
+    facts: "Fast facts",
+    persona: "Persona",
+  };
+
+  get chapters(): { label: string; start: number }[] {
+    return this.sections.map((sec) => ({
+      label:
+        sec.kind === "intro" ? "Intro" : sec.kind === "journey" ? "Journey" : sec.kind === "outro" ? "Summary" : (WrapRenderer.SLIDE_LABEL[sec.slide.id] ?? sec.slide.id),
+      start: sec.start,
+    }));
+  }
+
+  /** Video time at which a trip's leg is under way, or null. */
+  legStart(tripId: string): number | null {
+    const j = this.sections.find((sec) => sec.kind === "journey");
+    const t = this.legTime(tripId);
+    return j && t != null ? j.start + t : null;
+  }
+
+  get introLength(): number {
+    return 3;
+  }
+
+  get journeyLength(): number {
+    return this.legs.length ? this.journeyLegTime + this.overviewDur : 0;
+  }
+
+  renderIntro(ctx: CanvasRenderingContext2D, local: number): void {
+    this.drawIntro(ctx, local, 3);
+  }
+
+  renderJourney(ctx: CanvasRenderingContext2D, local: number): void {
+    this.drawJourney(ctx, local);
+  }
+
+  renderOutro(ctx: CanvasRenderingContext2D, local: number): void {
+    this.drawOutro(ctx, local);
+  }
+
+  journeyState(local: number): JourneyState {
+    const n = this.legs.length;
+    if (!n) return { legIndex: 0, legCount: 0, q: 0, overview: true, miles: 0, countries: 0 };
+    const { leg, q, legIdx } = this.camAt(local);
+    const overview = local >= this.journeyLegTime;
+    return {
+      trip: overview ? undefined : leg?.trip,
+      legIndex: legIdx,
+      legCount: n,
+      q,
+      overview,
+      miles: overview ? this.stats.miles : (leg?.milesBefore ?? 0) + (leg ? leg.trip.distanceMi * q : 0),
+      countries: overview ? this.finalCountries : Math.max(1, legIdx > 0 ? this.legs[legIdx - 1].countriesAfter : 1),
+    };
+  }
+
+  /** Journey-local time at which a trip's leg is under way, or null. */
+  legTime(tripId: string): number | null {
+    const l = this.legs.find((x) => x.trip.id === tripId);
+    return l ? l.start + l.dur * 0.55 : null;
+  }
+
+  /** A small globe with every route, slowly turning. */
+  renderMiniGlobe(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, local: number, alpha = 1): void {
+    const saved = this.globeC;
+    this.globeC = [cx, cy];
+    const base = this.overviewCam();
+    const cam: Cam = { center: [base.center[0] + local * 8, base.center[1]], logR: Math.log(r) };
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    this.drawGlobe(ctx, cam);
+    const rot = geoRotation([-cam.center[0], -cam.center[1]]) as unknown as (p: [number, number]) => [number, number];
+    for (const l of this.legs) this.drawArc(ctx, cam, rot, l, 1, { color: MODE_COLOR[l.trip.mode], width: (2.5 * this.W) / 1080, alpha: 0.9 });
+    ctx.restore();
+    this.globeC = saved;
   }
 
   private drawJourneyHud(ctx: CanvasRenderingContext2D, local: number, leg: LegAnim | undefined, q: number, legIdx: number) {

@@ -12,6 +12,7 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         travel: resolve(__dirname, "travel/index.html"),
         travelJournal: resolve(__dirname, "travel/v2/index.html"),
+        travelFusion: resolve(__dirname, "travel/v3/index.html"),
       },
     },
   },
