@@ -43,17 +43,25 @@ Links render from `src/data/contact.ts` (email, LinkedIn, GitHub, Google Scholar
 
 ## Travel Wrap-Up (`/travel/`)
 
-A standalone prototype page (its own look, not linked from the nav) that turns a spreadsheet of trips into a year-in-travel recap and an animated map video.
+Prototype pages that turn a spreadsheet of trips into a year-in-travel recap and an animated map video. The home hero's “Travel Wrap-Up” button (and a footer link) opens `/travel/`, a picker with a thumbnail for each version:
 
-- Entry: `travel/index.html`, code in `src/travel/` (registered as a second Vite input in `vite.config.ts`).
+| URL | Version | Page |
+|-----|---------|------|
+| `/travel/a/` | A · Neon Globe | `travel/a/index.html` + `src/travel/main.ts` |
+| `/travel/b/` | B · Travel Journal | `travel/b/index.html` + `src/travel/journal.ts` |
+| `/travel/c/` | C · Fusion (A + B) | `travel/c/index.html` + `src/travel/fusion.ts` |
+
+- The picker is `travel/index.html` + `src/travel/hub.css`; thumbnails live in `public/travel/thumbs/` (1200×750 screenshots of each version with sample data).
+- Folder URLs without a trailing slash (`/travel`, `/travel/c`) and the old `/travel/v2/`, `/travel/v3/` redirect to the right page: via `vercel.json` in production and a small plugin in `vite.config.ts` for `npm run dev`/`preview`. Without it those URLs fell back to the main site, whose router jumped to `#home`.
+- All pages are Vite inputs in `vite.config.ts`; shared code is in `src/travel/`.
 - Import `.xlsx` or `.csv`; only **Date**, **From** and **To** are required. Download the template from the page.
 - From/To accept IATA (`ELP`), ICAO (`KELP`), cities (`Cusco, Peru`, `Santa Fe, NM`) or explicit lat/lon columns.
 - Modes: flight, bus, car, train, boat, other.
 - Video renders on a canvas and encodes to H.264 MP4 with WebCodecs (`mediabunny`), with a real-time MediaRecorder fallback.
 - Nothing is stored server-side; “Save trips to Excel” exports what you entered so you can re-import later.
-- `/travel/?sample` loads the sample itinerary on open.
-- **Version B** (`/travel/v2/`, “Travel Journal”) is a second full interface for comparison: light paper/journal look, ticket ledger, phone preview with chapters, a magazine-style recap, and its own video style (flat map, boarding passes, passport stamps, departure board). Page: `travel/v2/index.html` + `src/travel/journal.ts`; video: `src/travel/renderer-journal.ts`. It shares the importer, stats, template and exporter with Version A.
-- **Version C** (`/travel/v3/`) combines A and B: A's dark neon look with every component from both. Video style picker (Fusion A+B, Globe A, Journal B); the Fusion video (`src/travel/renderer-c.ts`) puts B's boarding passes, odometer, stamps, departure board, receipt and luggage tag on A's globe and gradient slides, and ends with A's summary plus a passport page. The page (`src/travel/fusion.ts`) has ticket/table trip views, search and mode filters, an add-trip dialog, chapters, a recap with A's highlight cards and B's route map, board, calendar, stamps and receipt, and optional “remember my trips in this browser”.
+- Add `?sample` to any version's URL (e.g. `/travel/c/?sample`) to load the sample itinerary on open.
+- **Version B** (`/travel/b/`, “Travel Journal”) is a second full interface for comparison: light paper/journal look, ticket ledger, phone preview with chapters, a magazine-style recap, and its own video style (flat map, boarding passes, passport stamps, departure board). Page: `travel/b/index.html` + `src/travel/journal.ts`; video: `src/travel/renderer-journal.ts`. It shares the importer, stats, template and exporter with Version A.
+- **Version C** (`/travel/c/`) combines A and B: A's dark neon look with every component from both. Video style picker (Fusion A+B, Globe A, Journal B); the Fusion video (`src/travel/renderer-c.ts`) puts B's boarding passes, odometer, stamps, departure board, receipt and luggage tag on A's globe and gradient slides, and ends with A's summary plus a passport page. The page (`src/travel/fusion.ts`) has ticket/table trip views, search and mode filters, an add-trip dialog, chapters, a recap with A's highlight cards and B's route map, board, calendar, stamps and receipt, and optional “remember my trips in this browser”.
 - Airport data in `public/travel/places.json` comes from OurAirports (public domain); regenerate with `scripts/build-travel-places.mjs`.
 
 ## Hosting (Vercel)

@@ -1,0 +1,233 @@
+:root {
+  --bg: #060a1c;
+  --panel: #0d1433;
+  --panel-2: #131c42;
+  --line: rgba(160, 190, 255, 0.16);
+  --text: #eef2ff;
+  --muted: #a3acd0;
+  --accent: #7cf0ff;
+  --accent-2: #c29bff;
+  --hot: #ff6b9a;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgba(124, 240, 255, 0.12), transparent 60%),
+    radial-gradient(900px 500px at -10% 10%, rgba(194, 155, 255, 0.14), transparent 60%),
+    var(--bg);
+  color: var(--text);
+  font-family: Archivo, system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+.h-top,
+.h-main {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+.h-top {
+  padding-top: 24px;
+}
+.h-back {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 14px;
+}
+.h-back:hover {
+  color: var(--text);
+}
+
+.h-hero {
+  padding: 40px 0 32px;
+}
+.h-eyebrow {
+  margin: 0 0 14px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.h-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+  vertical-align: middle;
+}
+.h-hero h1 {
+  margin: 0;
+  font-size: clamp(44px, 8vw, 96px);
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+}
+.h-hero h1 span {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2) 50%, var(--hot));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.h-lede {
+  max-width: 660px;
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.h-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+@media (max-width: 960px) {
+  .h-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.h-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  color: var(--text);
+  text-decoration: none;
+  transition:
+    transform 0.18s,
+    border-color 0.18s,
+    box-shadow 0.18s;
+}
+.h-card:hover,
+.h-card:focus-visible {
+  transform: translateY(-4px);
+  border-color: rgba(124, 240, 255, 0.55);
+  box-shadow: 0 20px 60px rgba(124, 240, 255, 0.14);
+  outline: none;
+}
+.h-card-featured {
+  border-color: rgba(124, 240, 255, 0.45);
+  box-shadow: 0 0 60px rgba(124, 240, 255, 0.1);
+}
+
+.h-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  background: #000;
+}
+.h-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  transition: transform 0.4s;
+}
+.h-card:hover .h-thumb img,
+.h-card:focus-visible .h-thumb img {
+  transform: scale(1.04);
+}
+.h-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  color: #06102a;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.h-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  padding: 20px 22px 22px;
+  position: relative;
+}
+.h-letter {
+  position: absolute;
+  top: -30px;
+  right: 18px;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 28px;
+  font-weight: 900;
+  color: var(--accent);
+}
+.h-card-featured .h-letter {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #06102a;
+  border-color: transparent;
+}
+.h-body strong {
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+.h-desc {
+  color: var(--muted);
+  font-size: 15px;
+}
+.h-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.h-tags i {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.h-open {
+  margin-top: auto;
+  padding-top: 10px;
+  font-weight: 800;
+  color: var(--accent);
+}
+.h-open b {
+  display: inline-block;
+  transition: transform 0.18s;
+}
+.h-card:hover .h-open b {
+  transform: translateX(4px);
+}
+
+.h-note {
+  max-width: 760px;
+  margin: 32px 0 56px;
+  color: var(--muted);
+  font-size: 14px;
+}

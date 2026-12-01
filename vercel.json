@@ -2,5 +2,15 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "redirects": [
+    { "source": "/travel", "destination": "/travel/", "permanent": true },
+    { "source": "/travel/a", "destination": "/travel/a/", "permanent": true },
+    { "source": "/travel/b", "destination": "/travel/b/", "permanent": true },
+    { "source": "/travel/c", "destination": "/travel/c/", "permanent": true },
+    { "source": "/travel/v2", "destination": "/travel/b/", "permanent": true },
+    { "source": "/travel/v2/", "destination": "/travel/b/", "permanent": true },
+    { "source": "/travel/v3", "destination": "/travel/c/", "permanent": true },
+    { "source": "/travel/v3/", "destination": "/travel/c/", "permanent": true }
+  ]
 }
