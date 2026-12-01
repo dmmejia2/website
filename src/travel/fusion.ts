@@ -3,7 +3,7 @@ import "./fusion.css";
 import { geoGraticule10, geoNaturalEarth1, geoPath } from "d3-geo";
 import { buildTrip, importFile, type TripInput } from "./importer";
 import { airportOptions, describePlace, loadPlaces, resolvePlace } from "./places";
-import { loadMap, MODE_COLOR, WrapRenderer, type Length, type MapData } from "./renderer";
+import { loadMap, MODE_COLOR, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { FusionRenderer } from "./renderer-c";
 import { JournalRenderer } from "./renderer-journal";
 import { sampleInputs } from "./sample";
@@ -35,7 +35,8 @@ const state = {
   name: "Daniel",
   size: [1080, 1920] as [number, number],
   length: "standard" as Length,
-  pace: 1,
+  pace: 0.5,
+  camera: "route" as CameraMode,
   modeFilter: "all" as Mode | "all",
   search: "",
   keep: false,
@@ -307,6 +308,10 @@ function wireControls() {
     state.pace = Number(v);
     rebuild();
   });
+  chips("opt-camera", (v) => {
+    state.camera = v as CameraMode;
+    rebuild();
+  });
   let nameTimer = 0;
   $<HTMLInputElement>("opt-name").addEventListener("input", (e) => {
     state.name = (e.target as HTMLInputElement).value;
@@ -401,7 +406,7 @@ function rebuild() {
   stats = computeStats(trips, label);
   renderRecap(stats);
   if (!map) return;
-  const opts = { width: state.size[0], height: state.size[1], length: state.length, name: state.name, pace: state.pace };
+  const opts = { width: state.size[0], height: state.size[1], length: state.length, name: state.name, pace: state.pace, camera: state.camera };
   renderer =
     state.style === "globe" ? new WrapRenderer(stats, map, opts) : state.style === "journal" ? new JournalRenderer(stats, map, opts) : new FusionRenderer(stats, map, opts);
   playhead = playhead > 0 ? Math.min(playhead, renderer.duration) : 1.6;

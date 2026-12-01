@@ -3,7 +3,7 @@
  * passport stamps, a split-flap departure board, a receipt of fast facts and a luggage tag.
  */
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
-import { ICONS, type Length, type MapData } from "./renderer";
+import { ICONS, type CameraMode, type Length, type MapData } from "./renderer";
 import { fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
 
@@ -13,6 +13,7 @@ export interface JournalOptions {
   length: Length;
   name: string;
   pace: number;
+  camera?: CameraMode;
 }
 
 export const PAPER = "#F2EADA";
@@ -581,24 +582,53 @@ export class JournalRenderer {
 
   /* ---------------- Journey ---------------- */
 
+  private allCamCache: Cam | null = null;
+  private allCam(): Cam {
+    this.allCamCache ??= this.camFit(
+      this.legs.flatMap((l) => [l.p0, l.p1, l.p2]),
+      0.15
+    );
+    return this.allCamCache;
+  }
+
+  /** Where the camera wants to be for leg i with the vehicle at progress q, per camera mode. */
+  private legTarget(i: number, q: number): Cam {
+    const leg = this.legs[i];
+    const mode = this.opts.camera ?? "route";
+    if (mode === "wide") return this.allCam();
+    if (mode === "follow") {
+      const [x, y] = this.bez(leg, q);
+      const kMax = Math.log((this.view.w / 1000) * 16);
+      return { x, y, logK: Math.min(kMax, leg.cam.logK + Math.log(2.8)) };
+    }
+    return leg.cam;
+  }
+
   private camAt(local: number): { cam: Cam; i: number; q: number; overview: boolean } {
     const legs = this.legs;
+    const mode = this.opts.camera ?? "route";
     if (local < legs[0].start) {
       const world = this.camFit([[0, 0], [1000, 520]], 0.02);
-      return { cam: this.flyTo(world, legs[0].cam, easeInOut(local / legs[0].start)), i: 0, q: 0, overview: false };
+      return { cam: this.flyTo(world, this.legTarget(0, 0), easeInOut(local / legs[0].start)), i: 0, q: 0, overview: false };
     }
     if (local >= this.legTime) {
-      const all = this.camFit(legs.flatMap((l) => [l.p0, l.p2]), 0.15);
       const p = clamp((local - this.legTime) / (this.overviewDur * 0.5));
-      return { cam: this.flyTo(legs[legs.length - 1].cam, all, easeInOut(p)), i: legs.length, q: 1, overview: true };
+      return { cam: this.flyTo(this.legTarget(legs.length - 1, 1), this.allCam(), easeInOut(p)), i: legs.length, q: 1, overview: true };
     }
     let i = legs.findIndex((l) => local >= l.start && local < l.start + l.dur);
     if (i < 0) i = legs.length - 1;
     const leg = legs[i];
     const p = (local - leg.start) / leg.dur;
+    const q = easeInOut(clamp((p - 0.18) / 0.76));
+    if (mode === "wide") return { cam: this.allCam(), i, q, overview: false };
+    if (mode === "follow") {
+      const target = this.legTarget(i, q);
+      const prev = i ? this.legTarget(i - 1, 1) : this.legTarget(0, 0);
+      return { cam: p < 0.2 ? this.flyTo(prev, target, easeInOut(p / 0.2)) : target, i, q, overview: false };
+    }
     const prev = i ? legs[i - 1].cam : leg.cam;
     const cam = p < 0.3 ? this.flyTo(prev, leg.cam, easeInOut(p / 0.3)) : leg.cam;
-    return { cam, i, q: easeInOut(clamp((p - 0.18) / 0.76)), overview: false };
+    return { cam, i, q, overview: false };
   }
 
   private strokeLeg(ctx: CanvasRenderingContext2D, cam: Cam, l: Leg, upto: number, color: string, widthPx: number, alpha: number, dashed: boolean) {

@@ -37,8 +37,10 @@ export interface RenderOptions {
   length: Length;
   /** Shown as "<NAME>'S" on the intro. Empty = "MY". */
   name: string;
-  /** Journey playback pace multiplier: 0.6 slow … 1.6 fast. */
+  /** Plane speed multiplier: 0.25 (slowest) … 2 (fastest). Lower = longer journey. */
   pace: number;
+  /** "route" frames each trip, "follow" zooms in and tracks the vehicle, "wide" never zooms in. */
+  camera?: CameraMode;
   /** Version C hooks (Version A leaves these unset). "none" draws the globe without A's text overlay. */
   hud?: "full" | "none";
   /** Vertical globe center as a fraction of height. */
@@ -46,6 +48,8 @@ export interface RenderOptions {
   /** Multiplier on the globe's on-screen size. */
   globeScale?: number;
 }
+
+export type CameraMode = "route" | "follow" | "wide";
 
 /** What is happening on the journey at a given moment, for overlays drawn by another renderer. */
 export interface JourneyState {
@@ -693,16 +697,31 @@ export class WrapRenderer {
     ctx.restore();
   }
 
+  /** Where the camera wants to be for leg i with the vehicle at progress q, per camera mode. */
+  private legTarget(i: number, q: number): Cam {
+    const leg = this.legs[i];
+    const mode = this.opts.camera ?? "route";
+    if (mode === "follow") {
+      // Close enough to see the vehicle move, wide enough to see where it's going.
+      const half = clamp(leg.ang * 0.22 + 1.5, 2.5, 18);
+      const R = (this.viewR * 0.92) / Math.sin((half * Math.PI) / 180);
+      return { center: leg.arc(q), logR: Math.log(clamp(R, this.viewR * 1.05, this.viewR * 40)) };
+    }
+    if (mode === "wide") return { center: leg.arc(q), logR: Math.log(this.viewR * 1.05) };
+    return q >= 1 ? leg.camEnd : leg.cam;
+  }
+
   private camAt(local: number): { cam: Cam; leg?: LegAnim; q: number; legIdx: number } {
     const legs = this.legs;
+    const mode = this.opts.camera ?? "route";
     if (local < legs[0].start) {
       const p = easeInOut(local / legs[0].start);
-      return { cam: flyTo(this.introCam, legs[0].cam, p, this.viewR), leg: legs[0], q: 0, legIdx: 0 };
+      return { cam: flyTo(this.introCam, this.legTarget(0, 0), p, this.viewR), leg: legs[0], q: 0, legIdx: 0 };
     }
     if (local >= this.journeyLegTime) {
       // Overview: zoom out and spin with every route visible.
       const p = clamp((local - this.journeyLegTime) / this.overviewDur);
-      const last = legs[legs.length - 1].camEnd;
+      const last = this.legTarget(legs.length - 1, 1);
       const all = this.overviewCam();
       const e = easeInOut(clamp(p / 0.45));
       const cam = flyTo(last, all, e, this.viewR);
@@ -713,14 +732,21 @@ export class WrapRenderer {
     if (i < 0) i = legs.length - 1;
     const leg = legs[i];
     const p = (local - leg.start) / leg.dur;
-    const prevCam = i === 0 ? leg.cam : legs[i - 1].camEnd;
-    let cam: Cam;
-    if (p < 0.3) cam = flyTo(prevCam, leg.cam, easeInOut(p / 0.3), this.viewR);
-    else {
-      const d = easeInOut((p - 0.3) / 0.7);
-      cam = { center: greatCircle(leg.cam.center, leg.camEnd.center)(d), logR: leg.cam.logR };
-    }
     const q = easeInOut(clamp((p - 0.16) / 0.78));
+    let cam: Cam;
+    if (mode === "route") {
+      const prevCam = i === 0 ? leg.cam : legs[i - 1].camEnd;
+      if (p < 0.3) cam = flyTo(prevCam, leg.cam, easeInOut(p / 0.3), this.viewR);
+      else {
+        const d = easeInOut((p - 0.3) / 0.7);
+        cam = { center: greatCircle(leg.cam.center, leg.camEnd.center)(d), logR: leg.cam.logR };
+      }
+    } else {
+      // Follow / wide: glide from where the last leg ended onto the vehicle, then ride along with it.
+      const target = this.legTarget(i, q);
+      const prev = i === 0 ? this.legTarget(0, 0) : this.legTarget(i - 1, 1);
+      cam = p < 0.2 ? flyTo(prev, target, easeInOut(p / 0.2), this.viewR) : target;
+    }
     return { cam, leg, q, legIdx: i };
   }
 

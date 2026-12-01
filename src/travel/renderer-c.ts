@@ -3,7 +3,7 @@
  * set pieces restyled to match: boarding passes per leg, an odometer, passport stamps, a split-flap
  * departure board, a receipt of fast facts and a luggage tag.
  */
-import { ICONS, MODE_COLOR, WrapRenderer, type Length, type MapData } from "./renderer";
+import { ICONS, MODE_COLOR, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
 
@@ -13,6 +13,7 @@ export interface FusionOptions {
   length: Length;
   name: string;
   pace: number;
+  camera?: CameraMode;
 }
 
 const FONT = "Archivo, 'Plus Jakarta Sans', system-ui, sans-serif";

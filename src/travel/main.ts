@@ -1,7 +1,7 @@
 import "./travel.css";
 import { buildTrip, importFile, type TripInput } from "./importer";
 import { airportOptions, describePlace, loadPlaces, resolvePlace } from "./places";
-import { loadMap, MODE_COLOR, WrapRenderer, type Length, type MapData } from "./renderer";
+import { loadMap, MODE_COLOR, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { sampleInputs } from "./sample";
 import { computeStats, fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type RowIssue, type Trip } from "./types";
@@ -15,7 +15,8 @@ const state = {
   name: "Daniel",
   size: [1080, 1920] as [number, number],
   length: "standard" as Length,
-  pace: 1,
+  pace: 0.5,
+  camera: "route" as CameraMode,
 };
 
 let map: MapData | null = null;
@@ -217,6 +218,10 @@ function wireControls() {
     state.pace = Number(v);
     rebuild();
   });
+  chipGroup("opt-camera", (v) => {
+    state.camera = v as CameraMode;
+    rebuild();
+  });
   let nameTimer = 0;
   $<HTMLInputElement>("opt-name").addEventListener("input", (e) => {
     state.name = (e.target as HTMLInputElement).value;
@@ -272,6 +277,7 @@ function rebuild() {
     length: state.length,
     name: state.name,
     pace: state.pace,
+    camera: state.camera,
   });
   // Start on a frame with the title showing rather than a blank first frame.
   playhead = playhead > 0 ? Math.min(playhead, renderer.duration) : 1.6;

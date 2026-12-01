@@ -1667,3 +1667,6 @@ a {
 .c-studio.is-table .c-stage {
   position: static;
 }
+#opt-pace button {
+  padding: 7px 10px;
+}

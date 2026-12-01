@@ -3,7 +3,7 @@ import "./journal.css";
 import { geoNaturalEarth1, geoPath } from "d3-geo";
 import { buildTrip, importFile, type TripInput } from "./importer";
 import { airportOptions, describePlace, loadPlaces, resolvePlace } from "./places";
-import { loadMap, type Length, type MapData } from "./renderer";
+import { loadMap, type CameraMode, type Length, type MapData } from "./renderer";
 import { INK, J_MODE_COLOR, JournalRenderer, PAPER } from "./renderer-journal";
 import { sampleInputs } from "./sample";
 import { computeStats, fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
@@ -19,7 +19,8 @@ const state = {
   name: "Daniel",
   size: [1080, 1920] as [number, number],
   length: "standard" as Length,
-  pace: 1,
+  pace: 0.5,
+  camera: "route" as CameraMode,
   modeFilter: "all" as Mode | "all",
 };
 
@@ -234,6 +235,10 @@ function wireControls() {
     state.pace = Number(v);
     rebuild();
   });
+  seg("opt-camera", (v) => {
+    state.camera = v as CameraMode;
+    rebuild();
+  });
   let nameTimer = 0;
   $<HTMLInputElement>("opt-name").addEventListener("input", (e) => {
     state.name = (e.target as HTMLInputElement).value;
@@ -328,7 +333,7 @@ function rebuild() {
   stats = computeStats(trips, label);
   renderRecap(stats);
   if (!map) return;
-  renderer = new JournalRenderer(stats, map, { width: state.size[0], height: state.size[1], length: state.length, name: state.name, pace: state.pace });
+  renderer = new JournalRenderer(stats, map, { width: state.size[0], height: state.size[1], length: state.length, name: state.name, pace: state.pace, camera: state.camera });
   playhead = playhead > 0 ? Math.min(playhead, renderer.duration) : 1.8;
   renderChapters();
   sizeCanvas();
