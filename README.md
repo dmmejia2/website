@@ -41,6 +41,19 @@ Artifacts go to `dist/`.
 
 Links render from `src/data/contact.ts` (email, LinkedIn, GitHub, Google Scholar).
 
+## Travel Wrap-Up (`/travel/`)
+
+A standalone prototype page (its own look, not linked from the nav) that turns a spreadsheet of trips into a year-in-travel recap and an animated map video.
+
+- Entry: `travel/index.html`, code in `src/travel/` (registered as a second Vite input in `vite.config.ts`).
+- Import `.xlsx` or `.csv`; only **Date**, **From** and **To** are required. Download the template from the page.
+- From/To accept IATA (`ELP`), ICAO (`KELP`), cities (`Cusco, Peru`, `Santa Fe, NM`) or explicit lat/lon columns.
+- Modes: flight, bus, car, train, boat, other.
+- Video renders on a canvas and encodes to H.264 MP4 with WebCodecs (`mediabunny`), with a real-time MediaRecorder fallback.
+- Nothing is stored server-side; “Save trips to Excel” exports what you entered so you can re-import later.
+- `/travel/?sample` loads the sample itinerary on open.
+- Airport data in `public/travel/places.json` comes from OurAirports (public domain); regenerate with `scripts/build-travel-places.mjs`.
+
 ## Hosting (Vercel)
 
 Connect the repo in Vercel. `vercel.json` sets **framework** to Vite, **build command** to `npm run build`, and **output directory** to `dist`. Leave **Root Directory** as the repo root.

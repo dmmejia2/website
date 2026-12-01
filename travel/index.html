@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="description" content="Import your flights, bus, train and road trips and turn them into a year-in-travel wrap-up with an animated map video." />
+    <meta name="theme-color" content="#060a1c" />
+    <title>Travel Wrap-Up</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <header class="tw-header">
+      <a class="tw-back" href="/">← Daniel M. Mejia</a>
+      <div class="tw-hero">
+        <p class="tw-eyebrow">Prototype</p>
+        <h1>Travel Wrap-Up</h1>
+        <p class="tw-lede">
+          Drop in a spreadsheet of your flights, buses, trains and road trips. Get a year-in-review with fast facts and an animated
+          map video you can post to Instagram.
+        </p>
+      </div>
+    </header>
+
+    <main class="tw-main">
+      <!-- Step 1: data -->
+      <section class="tw-panel" aria-labelledby="step-data">
+        <div class="tw-panel-head">
+          <span class="tw-step">1</span>
+          <h2 id="step-data">Add your trips</h2>
+        </div>
+        <div class="tw-sources">
+          <label class="tw-drop" id="drop-zone">
+            <input type="file" id="file-input" accept=".xlsx,.csv,.txt" hidden />
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 16V4m0 0l-4 4m4-4l4 4" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+            </svg>
+            <strong>Import Excel or CSV</strong>
+            <span>Drop a .xlsx or .csv here, or click to choose</span>
+          </label>
+          <div class="tw-source-actions">
+            <button type="button" class="tw-btn tw-btn-primary" id="btn-sample">Try it with sample data</button>
+            <button type="button" class="tw-btn" id="btn-template">Download Excel template</button>
+            <button type="button" class="tw-btn tw-btn-ghost" id="btn-sample-xlsx">Download sample as Excel</button>
+            <p class="tw-hint">Only <b>Date</b>, <b>From</b> and <b>To</b> are required. From/To can be airport codes (ELP), cities (“Cusco, Peru”) or coordinates.</p>
+          </div>
+        </div>
+        <div class="tw-status" id="import-status" role="status" aria-live="polite" hidden></div>
+
+        <details class="tw-add" id="add-details">
+          <summary>Add a trip by hand</summary>
+          <form id="add-form" class="tw-form" autocomplete="off">
+            <label>Date *<input type="date" name="date" required /></label>
+            <label
+              >Mode
+              <select name="mode">
+                <option value="flight">Flight</option>
+                <option value="bus">Bus</option>
+                <option value="car">Car</option>
+                <option value="train">Train</option>
+                <option value="boat">Boat / Ferry</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label>From *<input name="from" list="airport-list" placeholder="ELP or El Paso, TX" required /><small data-resolve="from"></small></label>
+            <label>To *<input name="to" list="airport-list" placeholder="MAD or Madrid, Spain" required /><small data-resolve="to"></small></label>
+            <label>Departs<input type="time" name="departTime" /></label>
+            <label>Arrives<input type="time" name="arriveTime" /></label>
+            <label>Carrier<input name="carrier" placeholder="American Airlines" /></label>
+            <label>Flight / Route #<input name="number" placeholder="AA 36" /></label>
+            <label>Aircraft / Vehicle<input name="vehicle" placeholder="Boeing 787-9" /></label>
+            <label>Class<input name="cabin" placeholder="Economy" /></label>
+            <label>Trip name<input name="tripName" placeholder="Europe summer" /></label>
+            <label class="tw-form-wide">Notes<input name="notes" /></label>
+            <div class="tw-form-actions">
+              <button type="submit" class="tw-btn tw-btn-primary">Add trip</button>
+              <span class="tw-form-error" id="add-error" role="alert"></span>
+            </div>
+          </form>
+          <datalist id="airport-list"></datalist>
+        </details>
+      </section>
+
+      <!-- Step 2: wrap-up -->
+      <section class="tw-panel" id="wrap-panel" aria-labelledby="step-wrap" hidden>
+        <div class="tw-panel-head">
+          <span class="tw-step">2</span>
+          <h2 id="step-wrap">Your wrap-up</h2>
+        </div>
+
+        <div class="tw-controls">
+          <div class="tw-field">
+            <span class="tw-label">Year</span>
+            <div class="tw-chips" id="year-chips" role="radiogroup" aria-label="Year"></div>
+          </div>
+          <label class="tw-field">
+            <span class="tw-label">Name on video</span>
+            <input id="opt-name" value="Daniel" maxlength="24" />
+          </label>
+          <div class="tw-field">
+            <span class="tw-label">Format</span>
+            <div class="tw-chips" id="opt-format" role="radiogroup" aria-label="Format">
+              <button type="button" data-v="1080x1920" aria-pressed="true">Reel / Story 9:16</button>
+              <button type="button" data-v="1080x1350">Feed 4:5</button>
+              <button type="button" data-v="1080x1080">Square 1:1</button>
+            </div>
+          </div>
+          <div class="tw-field">
+            <span class="tw-label">Length</span>
+            <div class="tw-chips" id="opt-length" role="radiogroup" aria-label="Length">
+              <button type="button" data-v="short">Short</button>
+              <button type="button" data-v="standard" aria-pressed="true">Standard</button>
+              <button type="button" data-v="long">Long</button>
+            </div>
+          </div>
+          <div class="tw-field">
+            <span class="tw-label">Map pace</span>
+            <div class="tw-chips" id="opt-pace" role="radiogroup" aria-label="Map pace">
+              <button type="button" data-v="0.7">Slow</button>
+              <button type="button" data-v="1" aria-pressed="true">Normal</button>
+              <button type="button" data-v="1.5">Fast</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tw-stage">
+          <div class="tw-player">
+            <div class="tw-canvas-wrap" id="canvas-wrap">
+              <canvas id="preview"></canvas>
+              <div class="tw-loading" id="preview-loading">Loading map…</div>
+            </div>
+            <div class="tw-transport">
+              <button type="button" class="tw-icon-btn" id="btn-play" aria-label="Play">
+                <svg class="i-play" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4.5v15l13-7.5z" /></svg>
+                <svg class="i-pause" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4h4v16H6zm8 0h4v16h-4z" /></svg>
+              </button>
+              <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Seek" />
+              <span class="tw-time" id="time">0:00 / 0:00</span>
+            </div>
+            <div class="tw-export">
+              <button type="button" class="tw-btn tw-btn-primary" id="btn-video">Download video</button>
+              <button type="button" class="tw-btn" id="btn-poster">Download summary image</button>
+            </div>
+            <div class="tw-progress" id="export-progress" hidden>
+              <div class="tw-progress-bar"><span id="export-bar"></span></div>
+              <span id="export-label">Rendering…</span>
+              <button type="button" class="tw-link" id="btn-cancel">Cancel</button>
+            </div>
+            <p class="tw-hint" id="export-note"></p>
+          </div>
+
+          <div class="tw-insights" id="insights"></div>
+        </div>
+      </section>
+
+      <!-- Step 3: trip list -->
+      <section class="tw-panel" id="trips-panel" aria-labelledby="step-trips" hidden>
+        <div class="tw-panel-head">
+          <span class="tw-step">3</span>
+          <h2 id="step-trips">Trips <span class="tw-count" id="trip-count"></span></h2>
+          <div class="tw-head-actions">
+            <button type="button" class="tw-btn tw-btn-ghost" id="btn-export-trips">Save trips to Excel</button>
+            <button type="button" class="tw-btn tw-btn-ghost" id="btn-clear">Clear all</button>
+          </div>
+        </div>
+        <p class="tw-hint">Nothing is saved on a server yet. Use “Save trips to Excel” to keep what you added, then import it next time.</p>
+        <div class="tw-table-wrap">
+          <table class="tw-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Mode</th>
+                <th>Route</th>
+                <th>Carrier</th>
+                <th class="num">Miles</th>
+                <th class="num">Time</th>
+                <th><span class="visually-hidden">Remove</span></th>
+              </tr>
+            </thead>
+            <tbody id="trip-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="tw-footer">
+      Airport data: <a href="https://ourairports.com/data/" rel="noopener">OurAirports</a> (public domain). Map: Natural Earth via
+      world-atlas. Distances are great-circle (roads add about 25%); times are estimated when not given.
+    </footer>
+
+    <script type="module" src="/src/travel/main.ts"></script>
+  </body>
+</html>

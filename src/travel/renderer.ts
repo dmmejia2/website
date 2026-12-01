@@ -1,0 +1,1170 @@
+import { geoGraticule10, geoOrthographic, geoPath, geoRotation, type GeoPermissibleObjects } from "d3-geo";
+import { angularDeg, greatCircle } from "./geo";
+import { fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
+import { MODE_LABEL, shortCode, type Mode, type Trip } from "./types";
+
+/* ------------------------------------------------------------------ */
+/* Map data                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface MapData {
+  land: GeoPermissibleObjects;
+  borders: GeoPermissibleObjects;
+}
+
+let mapPromise: Promise<MapData> | null = null;
+export function loadMap(): Promise<MapData> {
+  mapPromise ??= Promise.all([import("topojson-client"), import("world-atlas/countries-50m.json")]).then(([topo, mod]) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const world = (mod as any).default ?? mod;
+    return {
+      land: topo.feature(world, world.objects.land) as unknown as GeoPermissibleObjects,
+      borders: topo.mesh(world, world.objects.countries, (a: unknown, b: unknown) => a !== b) as unknown as GeoPermissibleObjects,
+    };
+  });
+  return mapPromise;
+}
+
+/* ------------------------------------------------------------------ */
+/* Options & palette                                                   */
+/* ------------------------------------------------------------------ */
+
+export type Length = "short" | "standard" | "long";
+
+export interface RenderOptions {
+  width: number;
+  height: number;
+  length: Length;
+  /** Shown as "<NAME>'S" on the intro. Empty = "MY". */
+  name: string;
+  /** Journey playback pace multiplier: 0.6 slow … 1.6 fast. */
+  pace: number;
+}
+
+export const MODE_COLOR: Record<Mode, string> = {
+  flight: "#7CF0FF",
+  train: "#C29BFF",
+  bus: "#FFA45C",
+  car: "#FF6B9A",
+  boat: "#5CFFB8",
+  other: "#E5E7EB",
+};
+
+const FONT = "Archivo, 'Plus Jakarta Sans', system-ui, sans-serif";
+const BG = "#060A1C";
+
+const ICONS: Record<Mode, string> = {
+  flight:
+    "M12 1.5c.9 0 1.6.8 1.6 1.7v5.7l8.4 5v2.2l-8.4-2.6v4.9l2.6 1.9v1.8L12 21l-4.2 1.1v-1.8l2.6-1.9v-4.9L2 16.1v-2.2l8.4-5V3.2c0-.9.7-1.7 1.6-1.7z",
+  car: "M5 11l1.6-4.6A2 2 0 0 1 8.5 5h7a2 2 0 0 1 1.9 1.4L19 11h.5A1.5 1.5 0 0 1 21 12.5V17a1 1 0 0 1-1 1h-1v1.5a1.5 1.5 0 0 1-3 0V18H8v1.5a1.5 1.5 0 0 1-3 0V18H4a1 1 0 0 1-1-1v-4.5A1.5 1.5 0 0 1 4.5 11H5zm2.2 0h9.6l-1.2-3.4a1 1 0 0 0-.9-.6H9.3a1 1 0 0 0-.9.6L7.2 11zM6.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm11 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
+  bus: "M6 2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-1 1.7V20a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1H8v1a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-1.3A2 2 0 0 1 4 17V4a2 2 0 0 1 2-2zm0 3v6h12V5H6zm1.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
+  train:
+    "M8 2h8a4 4 0 0 1 4 4v10a3 3 0 0 1-2.2 2.9L19.5 21h-2.2L16 19H8l-1.3 2H4.5l1.7-2.1A3 3 0 0 1 4 16V6a4 4 0 0 1 4-4zM6 7v4h12V7H6zm2 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
+  boat: "M11 2h2l.7 2H17v6l3 1.1-2.4 6.7c-.7.3-1.5.4-2.3.4-1.3 0-2.6-.5-3.3-1.1-.7.6-2 1.1-3.3 1.1-.8 0-1.6-.1-2.3-.4L4 11.1 7 10V4h3.3L11 2zM9 6v3.3l3-1.1 3 1.1V6H9zM2 20.2c1.1.6 2.4.9 3.6.9 1.3 0 2.6-.4 3.3-1 .7.6 1.9 1 3.1 1s2.4-.4 3.1-1c.7.6 2 1 3.3 1 1.2 0 2.5-.3 3.6-.9V22c-1.1.5-2.3.8-3.6.8-1.2 0-2.4-.3-3.3-.8-.9.5-2 .8-3.1.8s-2.2-.3-3.1-.8c-.9.5-2.1.8-3.3.8-1.3 0-2.5-.3-3.6-.8v-1.8z",
+  other: "M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+};
+const iconPaths = new Map<Mode, Path2D>();
+const icon = (m: Mode) => {
+  let p = iconPaths.get(m);
+  if (!p) {
+    p = new Path2D(ICONS[m]);
+    iconPaths.set(m, p);
+  }
+  return p;
+};
+
+/* ------------------------------------------------------------------ */
+/* Easing & helpers                                                    */
+/* ------------------------------------------------------------------ */
+
+const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const easeOut = (t: number) => 1 - (1 - t) ** 3;
+const easeOutBack = (t: number) => {
+  const c = 1.5;
+  return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2;
+};
+const font = (weight: number, size: number) => `${weight} ${Math.round(size)}px ${FONT}`;
+
+function seeded(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function fitFont(ctx: CanvasRenderingContext2D, text: string, weight: number, size: number, maxW: number): number {
+  ctx.font = font(weight, size);
+  const w = ctx.measureText(text).width;
+  return w > maxW ? Math.max(10, size * (maxW / w)) : size;
+}
+
+function drawText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  opts: { weight?: number; size: number; color?: string; align?: CanvasTextAlign; maxW?: number; alpha?: number; spacing?: number }
+) {
+  const weight = opts.weight ?? 600;
+  const size = opts.maxW ? fitFont(ctx, text, weight, opts.size, opts.maxW) : opts.size;
+  ctx.save();
+  ctx.font = font(weight, size);
+  ctx.fillStyle = opts.color ?? "#fff";
+  ctx.textAlign = opts.align ?? "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.globalAlpha *= opts.alpha ?? 1;
+  if (opts.spacing && "letterSpacing" in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = `${opts.spacing}px`;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+  return size;
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/* ------------------------------------------------------------------ */
+/* Timeline                                                            */
+/* ------------------------------------------------------------------ */
+
+interface Cam {
+  center: [number, number];
+  logR: number;
+}
+
+interface LegAnim {
+  trip: Trip;
+  start: number;
+  dur: number;
+  arc: (t: number) => [number, number];
+  ang: number;
+  cam: Cam;
+  camEnd: Cam;
+  milesBefore: number;
+  countriesAfter: number;
+  placesAfter: number;
+}
+
+interface Slide {
+  id: string;
+  colors: [string, string];
+  ink: string;
+  kicker: string;
+  big: string;
+  count?: { value: number; fmt: (n: number) => string };
+  sub: string;
+  sub2?: string;
+  list?: { label: string; value: string; frac?: number; color?: string }[];
+  bars?: { label: string; value: number; highlight?: boolean }[];
+  chips?: string[];
+}
+
+type Section =
+  | { kind: "intro"; start: number; dur: number }
+  | { kind: "journey"; start: number; dur: number }
+  | { kind: "slide"; start: number; dur: number; slide: Slide }
+  | { kind: "outro"; start: number; dur: number };
+
+const TRANSITION = 0.45;
+
+export class WrapRenderer {
+  readonly W: number;
+  readonly H: number;
+  readonly duration: number;
+  private sections: Section[] = [];
+  private legs: LegAnim[] = [];
+  private journeyLegTime = 0;
+  private overviewDur = 2.6;
+  private introCam: Cam;
+  private stars: { x: number; y: number; r: number; a: number }[] = [];
+  private tall: boolean;
+  private viewR: number;
+  private globeC: [number, number];
+  private finalCountries: number;
+
+  constructor(
+    private stats: WrapStats,
+    private map: MapData,
+    private opts: RenderOptions
+  ) {
+    this.W = opts.width;
+    this.H = opts.height;
+    this.tall = this.H / this.W > 1.45;
+    this.viewR = this.tall ? 0.42 * this.W : this.H / this.W > 1.15 ? 0.36 * this.W : 0.3 * this.W;
+    this.globeC = [this.W / 2, this.tall ? this.H * 0.53 : this.H * 0.55];
+    const rnd = seeded(7);
+    for (let i = 0; i < 180; i++) this.stars.push({ x: rnd() * this.W, y: rnd() * this.H, r: 0.6 + rnd() * 1.8, a: 0.2 + rnd() * 0.6 });
+    const first = stats.trips[0];
+    this.introCam = { center: first ? [first.from.lon, first.from.lat] : [-40, 20], logR: Math.log(this.viewR * 1.05) };
+    this.finalCountries = stats.countries.length;
+    this.buildLegs();
+    this.duration = this.buildSections();
+  }
+
+  private camForLeg(t: Trip, arc: (t: number) => [number, number], ang: number): Cam {
+    const half = Math.min(ang / 2 + Math.max(1.4, ang * 0.18), 89);
+    const R = (this.viewR * 0.92) / Math.sin((half * Math.PI) / 180);
+    void t;
+    return { center: arc(0.5), logR: Math.log(clamp(R, this.viewR * 1.05, this.viewR * 60)) };
+  }
+
+  private buildLegs() {
+    const { trips } = this.stats;
+    const target = { short: 11, standard: 20, long: 34 }[this.opts.length] / this.opts.pace;
+    const weights = trips.map((t) => 0.55 + Math.sqrt(t.distanceMi / 800));
+    const sum = weights.reduce((a, b) => a + b, 0) || 1;
+    // Cap each leg so a handful of trips doesn't crawl.
+    const maxLeg = 3.4 / this.opts.pace;
+    let durs = weights.map((w) => (w / sum) * target);
+    if (durs.some((d) => d > maxLeg)) durs = durs.map((d) => Math.min(d, maxLeg));
+    let clock = 0.7;
+    let miles = 0;
+    const countries = new Set<string>();
+    const places = new Set<string>();
+    this.legs = trips.map((trip, i) => {
+      const a: [number, number] = [trip.from.lon, trip.from.lat];
+      const b: [number, number] = [trip.to.lon, trip.to.lat];
+      const arc = greatCircle(a, b);
+      const ang = angularDeg(a, b);
+      const cam = this.camForLeg(trip, arc, ang);
+      const camEnd = { center: greatCircle(cam.center, b)(0.18), logR: cam.logR };
+      countries.add(trip.from.country);
+      countries.add(trip.to.country);
+      places.add(trip.from.code);
+      places.add(trip.to.code);
+      const leg: LegAnim = {
+        trip,
+        start: clock,
+        dur: durs[i],
+        arc,
+        ang,
+        cam,
+        camEnd,
+        milesBefore: miles,
+        countriesAfter: countries.size,
+        placesAfter: places.size,
+      };
+      clock += durs[i];
+      miles += trip.distanceMi;
+      return leg;
+    });
+    this.journeyLegTime = clock;
+  }
+
+  private buildSlides(): Slide[] {
+    const s = this.stats;
+    const slides: Slide[] = [];
+    const L = this.opts.length;
+
+    slides.push({
+      id: "miles",
+      colors: ["#FF3D7F", "#6D28D9"],
+      ink: "#fff",
+      kicker: "You covered",
+      big: `${fmtInt(s.miles)}`,
+      count: { value: s.miles, fmt: fmtInt },
+      sub: "miles",
+      sub2:
+        s.aroundEarth >= 1
+          ? `That's ${s.aroundEarth.toFixed(1)}× around the Earth`
+          : `That's ${Math.round(s.aroundEarth * 100)}% of the way around the Earth`,
+      list: [
+        { label: "Of the way to the Moon", value: `${s.toMoonPct.toFixed(s.toMoonPct < 10 ? 1 : 0)}%` },
+        { label: "Legs traveled", value: fmtInt(s.legs) },
+        { label: "Days on the move", value: fmtInt(s.travelDays) },
+      ],
+    });
+
+    const modeRows = (Object.keys(s.byMode) as Mode[])
+      .filter((m) => s.byMode[m].legs)
+      .sort((a, b) => s.byMode[b].minutes - s.byMode[a].minutes)
+      .map((m) => ({
+        label: `${MODE_LABEL[m]} · ${s.byMode[m].legs}`,
+        value: fmtHours(s.byMode[m].minutes),
+        frac: s.byMode[m].minutes / s.minutes,
+        color: MODE_COLOR[m],
+      }));
+    slides.push({
+      id: "time",
+      colors: ["#00B894", "#0047FF"],
+      ink: "#fff",
+      kicker: "Time in transit",
+      big: fmtInt(s.minutes / 60),
+      count: { value: s.minutes / 60, fmt: fmtInt },
+      sub: "hours",
+      sub2: s.minutes / 1440 >= 1 ? `${(s.minutes / 1440).toFixed(1)} full days on the move` : "and every minute counted",
+      list: modeRows,
+    });
+
+    slides.push({
+      id: "places",
+      colors: ["#FFB703", "#FB5607"],
+      ink: "#1a0b00",
+      kicker: "You explored",
+      big: `${s.cities.length}`,
+      count: { value: s.cities.length, fmt: fmtInt },
+      sub: s.cities.length === 1 ? "city" : "cities",
+      sub2: `in ${s.countries.length} ${s.countries.length === 1 ? "country" : "countries"} across ${s.continents.length} ${s.continents.length === 1 ? "continent" : "continents"}`,
+      chips: s.countries.map((c) => c.item),
+    });
+
+    const ap = s.topAirports[0] ?? s.places[0];
+    if (ap) {
+      slides.push({
+        id: "airport",
+        colors: ["#7C3AED", "#120638"],
+        ink: "#fff",
+        kicker: s.topAirports[0] ? "Your #1 airport" : "Your #1 place",
+        big: ap.item.code,
+        sub: ap.item.city,
+        sub2: `${ap.count} visits`,
+        list: (s.topAirports.length ? s.topAirports : s.places).slice(1, 5).map((p, i) => ({
+          label: `${i + 2}. ${p.item.code} · ${p.item.city}`,
+          value: `${p.count}`,
+        })),
+      });
+    }
+
+    if (s.topRoute && L !== "short") {
+      slides.push({
+        id: "route",
+        colors: ["#0EA5E9", "#0B1E4F"],
+        ink: "#fff",
+        kicker: "Your most traveled route",
+        big: `${shortCode(s.topRoute.a)} ⇄ ${shortCode(s.topRoute.b)}`,
+        sub: `${s.topRoute.count} times`,
+        sub2: `${s.topRoute.a.city} and ${s.topRoute.b.city}`,
+      });
+    }
+
+    if (s.longest && L !== "short") {
+      const t = s.longest;
+      slides.push({
+        id: "longest",
+        colors: ["#FF5E3A", "#6B0F3A"],
+        ink: "#fff",
+        kicker: `Longest ${t.mode === "flight" ? "flight" : "trip"}`,
+        big: fmtInt(t.distanceMi),
+        count: { value: t.distanceMi, fmt: fmtInt },
+        sub: "miles",
+        sub2: `${t.from.code} → ${t.to.code} · ${fmtDate(t.date, { month: "long", day: "numeric" })} · ${fmtHours(t.durationMin)}`,
+        list: s.shortestFlight && s.shortestFlight !== t
+          ? [{ label: `Shortest flight: ${s.shortestFlight.from.code} → ${s.shortestFlight.to.code}`, value: `${fmtInt(s.shortestFlight.distanceMi)} mi` }]
+          : undefined,
+      });
+    }
+
+    if (s.busiestMonth && L !== "short") {
+      slides.push({
+        id: "month",
+        colors: ["#22C55E", "#053B2B"],
+        ink: "#fff",
+        kicker: "Busiest month",
+        big: MONTHS[s.busiestMonth.month],
+        sub: `${s.busiestMonth.legs} legs · ${fmtInt(s.busiestMonth.miles)} miles`,
+        bars: s.months.map((m, i) => ({ label: MONTHS[i][0], value: m.miles, highlight: i === s.busiestMonth!.month })),
+      });
+    }
+
+    if (s.farthestFromHome && s.home && s.farthestFromHome.miles > 50 && L === "long") {
+      const ex = s.extremes!;
+      slides.push({
+        id: "farthest",
+        colors: ["#EC4899", "#3B0764"],
+        ink: "#fff",
+        kicker: "Farthest from home",
+        big: s.farthestFromHome.place.city,
+        sub: `${fmtInt(s.farthestFromHome.miles)} miles from ${s.home.city}`,
+        list: [
+          { label: "Northernmost", value: ex.north.city },
+          { label: "Southernmost", value: ex.south.city },
+          { label: "Easternmost", value: ex.east.city },
+          { label: "Westernmost", value: ex.west.city },
+        ],
+      });
+    }
+
+    if (s.carriers[0] && L !== "short") {
+      slides.push({
+        id: "carrier",
+        colors: ["#38BDF8", "#1E3A8A"],
+        ink: "#fff",
+        kicker: "You rode with",
+        big: s.carriers[0].item,
+        sub: `${s.carriers[0].count} times`,
+        list: s.carriers.slice(1, 4).map((c) => ({ label: c.item, value: `${c.count}` })),
+        sub2: s.vehicles[0] ? `Favorite ride: ${s.vehicles[0].item}` : undefined,
+      });
+    }
+
+    if (L === "long") {
+      const facts: Slide["list"] = [];
+      if (s.weekday) facts.push({ label: "Favorite travel day", value: WEEKDAYS[s.weekday.day] });
+      if (s.redEyes) facts.push({ label: "Red-eye flights", value: `${s.redEyes}` });
+      if (s.earlyBirds) facts.push({ label: "Departures before 7am", value: `${s.earlyBirds}` });
+      if (s.equatorCrossings) facts.push({ label: "Equator crossings", value: `${s.equatorCrossings}` });
+      if (s.international) facts.push({ label: "International legs", value: `${s.international}` });
+      if (s.bigDay) facts.push({ label: `Biggest day (${fmtDate(s.bigDay.date)})`, value: `${fmtInt(s.bigDay.miles)} mi` });
+      facts.push({ label: "Est. CO₂ footprint", value: `${fmtInt(s.co2Kg / 1000)} t` });
+      slides.push({
+        id: "facts",
+        colors: ["#FACC15", "#C2410C"],
+        ink: "#1c0d00",
+        kicker: "Fast facts",
+        big: `${s.journeys}`,
+        count: { value: s.journeys, fmt: fmtInt },
+        sub: s.journeys === 1 ? "trip" : "trips",
+        list: facts.slice(0, 6),
+      });
+    }
+
+    slides.push({
+      id: "persona",
+      colors: ["#A855F7", "#E11D48"],
+      ink: "#fff",
+      kicker: "Your travel personality",
+      big: s.persona.title,
+      sub: s.persona.line,
+    });
+    return slides;
+  }
+
+  private buildSections(): number {
+    const sections: Section[] = [];
+    let t = 0;
+    const push = (sec: Section) => {
+      sections.push(sec);
+      t += sec.dur;
+    };
+    push({ kind: "intro", start: t, dur: 3 });
+    if (this.legs.length) push({ kind: "journey", start: t, dur: this.journeyLegTime + this.overviewDur });
+    const slideDur = this.opts.length === "long" ? 3.2 : 2.9;
+    for (const slide of this.buildSlides()) push({ kind: "slide", start: t, dur: slideDur, slide });
+    push({ kind: "outro", start: t, dur: 5 });
+    this.sections = sections;
+    return t;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Frame                                                             */
+  /* ---------------------------------------------------------------- */
+
+  render(ctx: CanvasRenderingContext2D, time: number): void {
+    const t = clamp(time, 0, this.duration - 1e-6);
+    const idx = this.sections.findIndex((s) => t >= s.start && t < s.start + s.dur);
+    const i = idx < 0 ? this.sections.length - 1 : idx;
+    const sec = this.sections[i];
+    const local = t - sec.start;
+    if (i > 0 && local < TRANSITION) {
+      const prev = this.sections[i - 1];
+      this.drawSection(ctx, prev, prev.dur - 1e-3);
+      const p = easeInOut(local / TRANSITION);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(this.W / 2, this.H / 2, p * Math.hypot(this.W, this.H) * 0.55 + 1, 0, Math.PI * 2);
+      ctx.clip();
+      this.drawSection(ctx, sec, local);
+      ctx.restore();
+    } else {
+      this.drawSection(ctx, sec, local);
+    }
+  }
+
+  private drawSection(ctx: CanvasRenderingContext2D, sec: Section, local: number) {
+    switch (sec.kind) {
+      case "intro":
+        return this.drawIntro(ctx, local, sec.dur);
+      case "journey":
+        return this.drawJourney(ctx, local);
+      case "slide":
+        return this.drawSlide(ctx, sec.slide, local, sec.dur);
+      case "outro":
+        return this.drawOutro(ctx, local);
+    }
+  }
+
+  private space(ctx: CanvasRenderingContext2D, time: number) {
+    const g = ctx.createLinearGradient(0, 0, 0, this.H);
+    g.addColorStop(0, "#0A1030");
+    g.addColorStop(1, BG);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, this.W, this.H);
+    ctx.save();
+    ctx.fillStyle = "#fff";
+    for (const [i, s] of this.stars.entries()) {
+      ctx.globalAlpha = s.a * (0.65 + 0.35 * Math.sin(time * 2 + i));
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* ---------------- Globe ---------------- */
+
+  private projection(cam: Cam) {
+    return geoOrthographic()
+      .rotate([-cam.center[0], -cam.center[1]])
+      .translate(this.globeC)
+      .scale(Math.exp(cam.logR))
+      .clipAngle(90)
+      .clipExtent([
+        [-20, -20],
+        [this.W + 20, this.H + 20],
+      ])
+      .precision(0.6);
+  }
+
+  /** Projects a point lifted above the surface by `alt` (fraction of radius). Returns null when hidden. */
+  private project(cam: Cam, rot: (p: [number, number]) => [number, number], p: [number, number], alt = 0): [number, number, number] | null {
+    const [lon, lat] = rot(p);
+    const la = (lat * Math.PI) / 180;
+    const lo = (lon * Math.PI) / 180;
+    const k = 1 + alt;
+    const x = Math.cos(la) * Math.sin(lo) * k;
+    const y = Math.sin(la) * k;
+    const z = Math.cos(la) * Math.cos(lo);
+    if (z < 0 && Math.hypot(x, y) < 1) return null;
+    const R = Math.exp(cam.logR);
+    return [this.globeC[0] + x * R, this.globeC[1] - y * R, z];
+  }
+
+  private drawGlobe(ctx: CanvasRenderingContext2D, cam: Cam) {
+    const proj = this.projection(cam);
+    const path = geoPath(proj, ctx);
+    const R = Math.exp(cam.logR);
+    const [cx, cy] = this.globeC;
+
+    // Atmosphere glow.
+    if (R < this.W * 2) {
+      const glow = ctx.createRadialGradient(cx, cy, R * 0.92, cx, cy, R * 1.18);
+      glow.addColorStop(0, "rgba(90,170,255,0.45)");
+      glow.addColorStop(1, "rgba(90,170,255,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Ocean.
+    const ocean = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
+    ocean.addColorStop(0, "#16306E");
+    ocean.addColorStop(1, "#0A1440");
+    ctx.beginPath();
+    path({ type: "Sphere" });
+    ctx.fillStyle = ocean;
+    ctx.fill();
+
+    ctx.beginPath();
+    path(geoGraticule10());
+    ctx.strokeStyle = "rgba(140,180,255,0.08)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    path(this.map.land);
+    ctx.fillStyle = "#26386F";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(160,200,255,0.35)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    path(this.map.borders);
+    ctx.strokeStyle = "rgba(160,200,255,0.18)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Rim light.
+    if (R < this.W * 2) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(150,210,255,0.5)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  private arcAlt(leg: LegAnim) {
+    return leg.trip.mode === "flight" ? Math.min(0.12, 0.012 + leg.ang / 220) : 0;
+  }
+
+  private drawArc(
+    ctx: CanvasRenderingContext2D,
+    cam: Cam,
+    rot: (p: [number, number]) => [number, number],
+    leg: LegAnim,
+    upto: number,
+    style: { color: string; width: number; alpha: number; glow?: boolean }
+  ) {
+    const n = Math.max(8, Math.min(120, Math.ceil(leg.ang * 2)));
+    const alt = this.arcAlt(leg);
+    const dashed = leg.trip.mode !== "flight";
+    ctx.save();
+    ctx.globalAlpha = style.alpha;
+    ctx.strokeStyle = style.color;
+    ctx.lineWidth = style.width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    if (dashed) ctx.setLineDash([style.width * 2.2, style.width * 1.8]);
+    if (style.glow) {
+      ctx.shadowColor = style.color;
+      ctx.shadowBlur = style.width * 4;
+    }
+    ctx.beginPath();
+    let pen = false;
+    const steps = Math.max(1, Math.ceil(n * upto));
+    for (let i = 0; i <= steps; i++) {
+      const f = Math.min(upto, i / n);
+      const pt = this.project(cam, rot, leg.arc(f), alt * Math.sin(Math.PI * f));
+      if (!pt) {
+        pen = false;
+        continue;
+      }
+      if (pen) ctx.lineTo(pt[0], pt[1]);
+      else ctx.moveTo(pt[0], pt[1]);
+      pen = true;
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawVehicle(ctx: CanvasRenderingContext2D, cam: Cam, rot: (p: [number, number]) => [number, number], leg: LegAnim, q: number) {
+    const alt = this.arcAlt(leg);
+    const p = this.project(cam, rot, leg.arc(q), alt * Math.sin(Math.PI * q));
+    if (!p) return;
+    const ahead = this.project(cam, rot, leg.arc(Math.min(1, q + 0.01)), alt * Math.sin(Math.PI * Math.min(1, q + 0.01)));
+    const behind = this.project(cam, rot, leg.arc(Math.max(0, q - 0.01)), alt * Math.sin(Math.PI * Math.max(0, q - 0.01)));
+    const a = ahead && behind ? Math.atan2(ahead[1] - behind[1], ahead[0] - behind[0]) : 0;
+    const mode = leg.trip.mode;
+    const color = MODE_COLOR[mode];
+    const s = this.W / 1080;
+    ctx.save();
+    ctx.translate(p[0], p[1]);
+    if (mode === "flight") {
+      const size = 64 * s;
+      ctx.rotate(a + Math.PI / 2);
+      ctx.scale(size / 24, size / 24);
+      ctx.translate(-12, -12);
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = "#fff";
+      ctx.fill(icon(mode));
+    } else {
+      const r = 30 * s;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      const size = r * 1.25;
+      ctx.scale(size / 24, size / 24);
+      ctx.translate(-12, -12);
+      ctx.fillStyle = "#0A1030";
+      ctx.fill(icon(mode), "evenodd");
+    }
+    ctx.restore();
+  }
+
+  private camAt(local: number): { cam: Cam; leg?: LegAnim; q: number; legIdx: number } {
+    const legs = this.legs;
+    if (local < legs[0].start) {
+      const p = easeInOut(local / legs[0].start);
+      return { cam: flyTo(this.introCam, legs[0].cam, p, this.viewR), leg: legs[0], q: 0, legIdx: 0 };
+    }
+    if (local >= this.journeyLegTime) {
+      // Overview: zoom out and spin with every route visible.
+      const p = clamp((local - this.journeyLegTime) / this.overviewDur);
+      const last = legs[legs.length - 1].camEnd;
+      const all = this.overviewCam();
+      const e = easeInOut(clamp(p / 0.45));
+      const cam = flyTo(last, all, e, this.viewR);
+      cam.center = [cam.center[0] + easeInOut(p) * 25, cam.center[1]];
+      return { cam, q: 1, legIdx: legs.length };
+    }
+    let i = legs.findIndex((l) => local >= l.start && local < l.start + l.dur);
+    if (i < 0) i = legs.length - 1;
+    const leg = legs[i];
+    const p = (local - leg.start) / leg.dur;
+    const prevCam = i === 0 ? leg.cam : legs[i - 1].camEnd;
+    let cam: Cam;
+    if (p < 0.3) cam = flyTo(prevCam, leg.cam, easeInOut(p / 0.3), this.viewR);
+    else {
+      const d = easeInOut((p - 0.3) / 0.7);
+      cam = { center: greatCircle(leg.cam.center, leg.camEnd.center)(d), logR: leg.cam.logR };
+    }
+    const q = easeInOut(clamp((p - 0.16) / 0.78));
+    return { cam, leg, q, legIdx: i };
+  }
+
+  private overviewCam(): Cam {
+    // Center on the mean of all visited points, zoomed to a full globe.
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (const l of this.legs) {
+      for (const p of [l.trip.from, l.trip.to]) {
+        const la = (p.lat * Math.PI) / 180;
+        const lo = (p.lon * Math.PI) / 180;
+        x += Math.cos(la) * Math.cos(lo);
+        y += Math.cos(la) * Math.sin(lo);
+        z += Math.sin(la);
+      }
+    }
+    const lon = (Math.atan2(y, x) * 180) / Math.PI;
+    const lat = (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI;
+    return { center: [lon - 12, clamp(lat, -30, 35)], logR: Math.log(this.viewR * 1.02) };
+  }
+
+  private drawPlaces(ctx: CanvasRenderingContext2D, cam: Cam, rot: (p: [number, number]) => [number, number], upto: number, current?: LegAnim, q = 0) {
+    const s = this.W / 1080;
+    const seen = new Map<string, { p: Trip["from"]; hits: number }>();
+    for (let i = 0; i < upto && i < this.legs.length; i++) {
+      for (const p of [this.legs[i].trip.from, this.legs[i].trip.to]) {
+        const k = p.code;
+        const e = seen.get(k);
+        if (e) e.hits++;
+        else seen.set(k, { p, hits: 1 });
+      }
+    }
+    if (current) {
+      if (!seen.has(current.trip.from.code)) seen.set(current.trip.from.code, { p: current.trip.from, hits: 1 });
+      if (q > 0.97 && !seen.has(current.trip.to.code)) seen.set(current.trip.to.code, { p: current.trip.to, hits: 1 });
+    }
+    const R = Math.exp(cam.logR);
+    const labels: [number, number, number, number][] = [];
+    const showAllLabels = R > this.viewR * 1.6;
+    const items = [...seen.values()].sort((a, b) => b.hits - a.hits);
+    // Current endpoints get labels first.
+    const isCurrent = (code: string) => current && (code === current.trip.from.code || code === current.trip.to.code);
+    items.sort((a, b) => Number(isCurrent(b.p.code)) - Number(isCurrent(a.p.code)));
+    for (const { p, hits } of items) {
+      const pt = this.project(cam, rot, [p.lon, p.lat]);
+      if (!pt || pt[2] < 0) continue;
+      const r = (5 + Math.min(6, hits)) * s;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], r * 1.9, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], r, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+      ctx.restore();
+      const cur = isCurrent(p.code);
+      if (!cur && !showAllLabels) continue;
+      const size = (cur ? 34 : 24) * s;
+      ctx.font = font(cur ? 800 : 600, size);
+      const w = ctx.measureText(p.code).width;
+      const box: [number, number, number, number] = [pt[0] + r + 8 * s, pt[1] - size * 0.8, w, size];
+      if (labels.some((b) => box[0] < b[0] + b[2] && box[0] + box[2] > b[0] && box[1] < b[1] + b[3] && box[1] + box[3] > b[1])) continue;
+      labels.push(box);
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.8)";
+      ctx.shadowBlur = 8;
+      drawText(ctx, p.code, box[0], pt[1] + size * 0.35, { size, weight: cur ? 800 : 600, color: cur ? "#fff" : "rgba(255,255,255,0.8)" });
+      ctx.restore();
+    }
+  }
+
+  private drawJourney(ctx: CanvasRenderingContext2D, local: number) {
+    this.space(ctx, local);
+    const { cam, leg, q, legIdx } = this.camAt(local);
+    this.drawGlobe(ctx, cam);
+    const rot = geoRotation([-cam.center[0], -cam.center[1]]) as unknown as (p: [number, number]) => [number, number];
+    const s = this.W / 1080;
+
+    // Past legs.
+    for (let i = 0; i < legIdx; i++) {
+      const l = this.legs[i];
+      this.drawArc(ctx, cam, rot, l, 1, { color: MODE_COLOR[l.trip.mode], width: 3 * s, alpha: 0.55 });
+    }
+    if (leg && local < this.journeyLegTime) {
+      const c = MODE_COLOR[leg.trip.mode];
+      this.drawArc(ctx, cam, rot, leg, 1, { color: c, width: 2 * s, alpha: 0.18 });
+      if (q > 0) this.drawArc(ctx, cam, rot, leg, q, { color: c, width: 6 * s, alpha: 1, glow: true });
+    }
+    this.drawPlaces(ctx, cam, rot, legIdx, local < this.journeyLegTime ? leg : undefined, q);
+    if (leg && local < this.journeyLegTime && local >= this.legs[0].start) this.drawVehicle(ctx, cam, rot, leg, q);
+
+    this.drawJourneyHud(ctx, local, leg, q, legIdx);
+  }
+
+  private drawJourneyHud(ctx: CanvasRenderingContext2D, local: number, leg: LegAnim | undefined, q: number, legIdx: number) {
+    const s = this.W / 1080;
+    const W = this.W;
+    const pad = 64 * s;
+    const inOverview = local >= this.journeyLegTime;
+    const multiYear = this.stats.label.length > 4;
+
+    // Top gradient for legibility.
+    const g = ctx.createLinearGradient(0, 0, 0, this.H * (this.tall ? 0.3 : 0.38));
+    g.addColorStop(0, "rgba(6,10,28,0.95)");
+    g.addColorStop(1, "rgba(6,10,28,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, this.H * (this.tall ? 0.3 : 0.38));
+    const g2 = ctx.createLinearGradient(0, this.H, 0, this.H * (this.tall ? 0.76 : 0.7));
+    g2.addColorStop(0, "rgba(6,10,28,0.95)");
+    g2.addColorStop(1, "rgba(6,10,28,0)");
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, this.H * (this.tall ? 0.76 : 0.7), W, this.H);
+
+    const top = this.tall ? 150 * s : 90 * s;
+    drawText(ctx, `${this.stats.label} IN TRAVEL`, pad, top, { size: 30 * s, weight: 700, color: "rgba(255,255,255,0.6)", spacing: 4 * s });
+
+    if (inOverview) {
+      const a = easeOut(clamp((local - this.journeyLegTime) / 0.6));
+      drawText(ctx, "Every route,", pad, top + 90 * s, { size: 76 * s, weight: 800, alpha: a });
+      drawText(ctx, "one year.", pad, top + 170 * s, { size: 76 * s, weight: 800, color: "#7CF0FF", alpha: a });
+    } else if (leg) {
+      const t = leg.trip;
+      const dateStr = fmtDate(t.date, multiYear ? { month: "short", day: "numeric", year: "numeric" } : { month: "long", day: "numeric" });
+      drawText(ctx, dateStr, pad, top + 78 * s, { size: 64 * s, weight: 800, maxW: W - pad * 2 });
+      const route = `${t.from.code} → ${t.to.code}`;
+      drawText(ctx, route, pad, top + 160 * s, { size: 72 * s, weight: 900, color: MODE_COLOR[t.mode], maxW: W - pad * 2 });
+      const cities = `${t.from.city} to ${t.to.city}`;
+      drawText(ctx, cities, pad, top + 214 * s, { size: 34 * s, weight: 500, color: "rgba(255,255,255,0.85)", maxW: W - pad * 2 });
+      const detail = [MODE_LABEL[t.mode], t.number ?? t.carrier, `${fmtInt(t.distanceMi)} mi`].filter(Boolean).join("  ·  ");
+      // Chip.
+      ctx.font = font(700, 28 * s);
+      const cw = Math.min(W - pad * 2, ctx.measureText(detail).width + 40 * s);
+      ctx.save();
+      roundRect(ctx, pad, top + 240 * s, cw, 52 * s, 26 * s);
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fill();
+      ctx.restore();
+      drawText(ctx, detail, pad + 20 * s, top + 276 * s, { size: 28 * s, weight: 700, maxW: cw - 40 * s });
+    }
+
+    // Counters.
+    const legsDone = inOverview ? this.legs.length : legIdx + (q >= 0.999 ? 1 : 0);
+    const miles = inOverview ? this.stats.miles : (leg?.milesBefore ?? 0) + (leg ? leg.trip.distanceMi * q : 0);
+    const countries = inOverview ? this.finalCountries : legIdx > 0 ? this.legs[legIdx - 1].countriesAfter : 1;
+    const cols = [
+      { label: "MILES", value: fmtInt(miles) },
+      { label: "LEGS", value: fmtInt(legsDone) },
+      { label: "COUNTRIES", value: fmtInt(Math.max(1, countries)) },
+    ];
+    const y = this.H - (this.tall ? 210 : 70) * s;
+    const colW = (W - pad * 2) / 3;
+    cols.forEach((c, i) => {
+      const x = pad + colW * i;
+      drawText(ctx, c.value, x, y, { size: 64 * s, weight: 900, maxW: colW - 16 * s });
+      drawText(ctx, c.label, x, y + 40 * s, { size: 24 * s, weight: 700, color: "rgba(255,255,255,0.6)", spacing: 3 * s });
+    });
+    // Progress bar.
+    const prog = clamp(local / (this.journeyLegTime + this.overviewDur));
+    ctx.fillStyle = "rgba(255,255,255,0.15)";
+    ctx.fillRect(pad, y + 70 * s, W - pad * 2, 6 * s);
+    ctx.fillStyle = "#7CF0FF";
+    ctx.fillRect(pad, y + 70 * s, (W - pad * 2) * prog, 6 * s);
+  }
+
+  /* ---------------- Intro ---------------- */
+
+  private drawIntro(ctx: CanvasRenderingContext2D, local: number, dur: number) {
+    this.space(ctx, local);
+    const s = this.W / 1080;
+    // Slowly turning globe in the background.
+    const cam: Cam = { center: [this.introCam.center[0] - 40 + local * 12, 15], logR: Math.log(this.viewR * 1.05) };
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    this.drawGlobe(ctx, cam);
+    ctx.restore();
+    const shade = ctx.createLinearGradient(0, 0, 0, this.H);
+    shade.addColorStop(0, "rgba(6,10,28,0.85)");
+    shade.addColorStop(0.5, "rgba(6,10,28,0.35)");
+    shade.addColorStop(1, "rgba(6,10,28,0.9)");
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, this.W, this.H);
+
+    const cx = this.W / 2;
+    const cy = this.H / 2;
+    const name = this.opts.name.trim();
+    const who = name ? `${name.toUpperCase()}${/s$/i.test(name) ? "'" : "'S"}` : "MY";
+    const a1 = easeOut(clamp(local / 0.6));
+    const a2 = easeOutBack(clamp((local - 0.3) / 0.7));
+    const a3 = easeOut(clamp((local - 0.8) / 0.6));
+    drawText(ctx, who, cx, cy - 190 * s + (1 - a1) * 30 * s, { size: 54 * s, weight: 800, align: "center", alpha: a1, spacing: 8 * s, color: "#7CF0FF", maxW: this.W - 120 * s });
+    ctx.save();
+    const big = this.stats.label;
+    const size = fitFont(ctx, big, 900, 300 * s, this.W - 120 * s);
+    ctx.translate(cx, cy + 40 * s);
+    ctx.scale(0.6 + 0.4 * a2, 0.6 + 0.4 * a2);
+    ctx.globalAlpha = clamp(a2);
+    const grad = ctx.createLinearGradient(-300 * s, 0, 300 * s, 0);
+    grad.addColorStop(0, "#7CF0FF");
+    grad.addColorStop(0.5, "#C29BFF");
+    grad.addColorStop(1, "#FF6B9A");
+    ctx.font = font(900, size);
+    ctx.textAlign = "center";
+    ctx.fillStyle = grad;
+    ctx.fillText(big, 0, 0);
+    ctx.restore();
+    drawText(ctx, "YEAR IN TRAVEL", cx, cy + 140 * s + (1 - a3) * 30 * s, { size: 64 * s, weight: 800, align: "center", alpha: a3, spacing: 6 * s });
+
+    // A plane sweeps across.
+    const pp = clamp((local - 0.2) / (dur - 0.2));
+    const px = lerp(-120 * s, this.W + 120 * s, easeInOut(pp));
+    const py = cy + 360 * s - Math.sin(pp * Math.PI) * 120 * s;
+    ctx.save();
+    ctx.strokeStyle = "rgba(124,240,255,0.6)";
+    ctx.lineWidth = 4 * s;
+    ctx.setLineDash([10 * s, 14 * s]);
+    ctx.beginPath();
+    for (let k = 0; k <= 40; k++) {
+      const f = (pp * k) / 40;
+      const x = lerp(-120 * s, this.W + 120 * s, easeInOut(f));
+      const y = cy + 360 * s - Math.sin(f * Math.PI) * 120 * s;
+      if (k === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+    const ahead = clamp(pp + 0.01);
+    const ang = Math.atan2(
+      cy + 360 * s - Math.sin(ahead * Math.PI) * 120 * s - py,
+      lerp(-120 * s, this.W + 120 * s, easeInOut(ahead)) - px
+    );
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(ang + Math.PI / 2);
+    ctx.scale((70 * s) / 24, (70 * s) / 24);
+    ctx.translate(-12, -12);
+    ctx.fillStyle = "#fff";
+    ctx.shadowColor = "#7CF0FF";
+    ctx.shadowBlur = 16;
+    ctx.fill(icon("flight"));
+    ctx.restore();
+  }
+
+  /* ---------------- Slides ---------------- */
+
+  private drawSlide(ctx: CanvasRenderingContext2D, sl: Slide, local: number, dur: number) {
+    const s = this.W / 1080;
+    const { W, H } = this;
+    const g = ctx.createLinearGradient(0, 0, W * 0.4, H);
+    g.addColorStop(0, sl.colors[0]);
+    g.addColorStop(1, sl.colors[1]);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // Floating shapes.
+    ctx.save();
+    const rnd = seeded(sl.id.length * 97 + sl.id.charCodeAt(0));
+    for (let i = 0; i < 4; i++) {
+      const bx = rnd() * W;
+      const by = rnd() * H;
+      const br = (160 + rnd() * 320) * s;
+      ctx.globalAlpha = 0.12;
+      ctx.strokeStyle = sl.ink;
+      ctx.lineWidth = (10 + rnd() * 30) * s;
+      ctx.beginPath();
+      ctx.arc(bx + Math.sin(local * 0.6 + i) * 40 * s, by + Math.cos(local * 0.5 + i) * 40 * s, br, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const pad = 80 * s;
+    const maxW = W - pad * 2;
+    const a = (delay: number) => easeOut(clamp((local - delay) / 0.5));
+    const rise = (delay: number) => (1 - a(delay)) * 40 * s;
+    const centerY = this.tall ? H * 0.42 : H * 0.44;
+
+    drawText(ctx, sl.kicker.toUpperCase(), pad, centerY - 230 * s + rise(0.1), {
+      size: 40 * s,
+      weight: 800,
+      color: sl.ink,
+      alpha: a(0.1) * 0.85,
+      spacing: 4 * s,
+      maxW,
+    });
+
+    let bigText = sl.big;
+    if (sl.count) bigText = sl.count.fmt(sl.count.value * easeOut(clamp((local - 0.2) / 1.1)));
+    const bigSize = fitFont(ctx, sl.big, 900, (sl.big.length <= 6 ? 260 : 190) * s, maxW);
+    const pop = easeOutBack(clamp((local - 0.2) / 0.6));
+    ctx.save();
+    ctx.translate(pad, centerY);
+    ctx.scale(0.85 + 0.15 * pop, 0.85 + 0.15 * pop);
+    ctx.globalAlpha = clamp(pop);
+    drawText(ctx, bigText, 0, 0, { size: bigSize, weight: 900, color: sl.ink });
+    ctx.restore();
+
+    drawText(ctx, sl.sub, pad, centerY + 90 * s + rise(0.45), { size: 64 * s, weight: 800, color: sl.ink, alpha: a(0.45), maxW });
+    if (sl.sub2) drawText(ctx, sl.sub2, pad, centerY + 160 * s + rise(0.6), { size: 38 * s, weight: 500, color: sl.ink, alpha: a(0.6) * 0.9, maxW });
+
+    let y = centerY + (sl.sub2 ? 260 : 200) * s;
+    if (sl.list?.length) {
+      sl.list.forEach((row, i) => {
+        const d = 0.8 + i * 0.12;
+        const al = a(d);
+        ctx.save();
+        ctx.globalAlpha = al;
+        roundRect(ctx, pad, y + rise(d), maxW, 84 * s, 22 * s);
+        ctx.fillStyle = sl.ink === "#fff" ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.1)";
+        ctx.fill();
+        if (row.frac != null) {
+          roundRect(ctx, pad, y + rise(d), Math.max(44 * s, maxW * row.frac * easeOut(clamp((local - d) / 0.8))), 84 * s, 22 * s);
+          ctx.fillStyle = row.color ?? "rgba(255,255,255,0.3)";
+          ctx.globalAlpha = al * 0.45;
+          ctx.fill();
+        }
+        ctx.restore();
+        drawText(ctx, row.label, pad + 28 * s, y + 54 * s + rise(d), { size: 32 * s, weight: 600, color: sl.ink, alpha: al, maxW: maxW * 0.68 });
+        drawText(ctx, row.value, pad + maxW - 28 * s, y + 54 * s + rise(d), { size: 36 * s, weight: 800, color: sl.ink, alpha: al, align: "right", maxW: maxW * 0.3 });
+        y += 100 * s;
+      });
+    }
+    if (sl.chips?.length) {
+      let x = pad;
+      let row = 0;
+      sl.chips.slice(0, 14).forEach((c, i) => {
+        const d = 0.8 + i * 0.08;
+        ctx.font = font(700, 32 * s);
+        const w = ctx.measureText(c).width + 48 * s;
+        if (x + w > pad + maxW) {
+          x = pad;
+          row++;
+        }
+        const cy = y + row * 76 * s + rise(d);
+        ctx.save();
+        ctx.globalAlpha = a(d);
+        roundRect(ctx, x, cy, w, 60 * s, 30 * s);
+        ctx.fillStyle = sl.ink === "#fff" ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.12)";
+        ctx.fill();
+        ctx.restore();
+        drawText(ctx, c, x + 24 * s, cy + 42 * s, { size: 32 * s, weight: 700, color: sl.ink, alpha: a(d) });
+        x += w + 14 * s;
+      });
+    }
+    if (sl.bars?.length) {
+      const max = Math.max(...sl.bars.map((b) => b.value), 1);
+      const bh = (this.tall ? 360 : 220) * s;
+      const gap = 12 * s;
+      const bw = (maxW - gap * (sl.bars.length - 1)) / sl.bars.length;
+      sl.bars.forEach((b, i) => {
+        const grow = easeOut(clamp((local - 0.7 - i * 0.05) / 0.7));
+        const h = Math.max(6 * s, (b.value / max) * bh * grow);
+        const x = pad + i * (bw + gap);
+        ctx.save();
+        roundRect(ctx, x, y + bh - h, bw, h, Math.min(12 * s, bw / 2));
+        ctx.fillStyle = b.highlight ? sl.ink : sl.ink === "#fff" ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.2)";
+        ctx.fill();
+        ctx.restore();
+        drawText(ctx, b.label, x + bw / 2, y + bh + 44 * s, { size: 28 * s, weight: 700, color: sl.ink, align: "center", alpha: 0.85 });
+      });
+    }
+
+    // Story-style progress ticks.
+    drawText(ctx, "TRAVEL WRAP-UP", pad, H - 70 * s, { size: 26 * s, weight: 800, color: sl.ink, alpha: 0.6, spacing: 4 * s });
+    ctx.fillStyle = sl.ink === "#fff" ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.2)";
+    ctx.fillRect(pad, H - 50 * s, maxW, 5 * s);
+    ctx.fillStyle = sl.ink;
+    ctx.fillRect(pad, H - 50 * s, maxW * clamp(local / dur), 5 * s);
+  }
+
+  /* ---------------- Outro ---------------- */
+
+  private drawOutro(ctx: CanvasRenderingContext2D, local: number) {
+    const s = this.W / 1080;
+    const { W, H } = this;
+    this.space(ctx, local + 10);
+    const st = this.stats;
+    const pad = 64 * s;
+
+    // Mini globe with every route.
+    const globeR = this.tall ? 250 * s : Math.min(170 * s, H * 0.16);
+    const saved = { c: this.globeC, v: this.viewR };
+    const outroC: [number, number] = [W / 2, this.tall ? 250 * s + globeR : 50 * s + globeR];
+    this.globeC = outroC;
+    const base = this.overviewCam();
+    const cam: Cam = { center: [base.center[0] + local * 8, base.center[1]], logR: Math.log(globeR) };
+    const intro = easeOut(clamp(local / 0.8));
+    ctx.save();
+    ctx.globalAlpha = intro;
+    this.drawGlobe(ctx, cam);
+    const rot = geoRotation([-cam.center[0], -cam.center[1]]) as unknown as (p: [number, number]) => [number, number];
+    for (const l of this.legs) this.drawArc(ctx, cam, rot, l, 1, { color: MODE_COLOR[l.trip.mode], width: 2.5 * s, alpha: 0.9 });
+    ctx.restore();
+    this.globeC = saved.c;
+    this.viewR = saved.v;
+
+    const y = outroC[1] + globeR + (this.tall ? 130 : 90) * s;
+    const name = this.opts.name.trim();
+    const title = `${name ? `${name}${/s$/i.test(name) ? "'" : "'s"}` : "My"} ${st.label} in Travel`;
+    drawText(ctx, title, W / 2, y, { size: 60 * s, weight: 900, align: "center", maxW: W - pad * 2, alpha: intro });
+    drawText(ctx, st.persona.title, W / 2, y + 56 * s, { size: 36 * s, weight: 700, align: "center", color: "#7CF0FF", alpha: intro, maxW: W - pad * 2 });
+
+    const top = st.topAirports[0] ?? st.places[0];
+    const cells = [
+      { k: "Miles", v: fmtInt(st.miles) },
+      { k: "Hours", v: fmtInt(st.minutes / 60) },
+      { k: "Legs", v: fmtInt(st.legs) },
+      { k: "Countries", v: fmtInt(st.countries.length) },
+      { k: "Cities", v: fmtInt(st.cities.length) },
+      { k: "Continents", v: fmtInt(st.continents.length) },
+      { k: "Top spot", v: top ? shortCode(top.item) : "—" },
+      {
+        k: st.topRoute ? "Top route" : "Longest",
+        v: st.topRoute
+          ? `${shortCode(st.topRoute.a)}⇄${shortCode(st.topRoute.b)}`
+          : st.longest
+            ? `${shortCode(st.longest.from)}→${shortCode(st.longest.to)}`
+            : "—",
+      },
+      { k: st.flights ? "Flights" : "Trips", v: fmtInt(st.flights || st.journeys) },
+    ];
+    const gy = y + 100 * s;
+    const cols = 3;
+    const gap = 18 * s;
+    const cw = (W - pad * 2 - gap * (cols - 1)) / cols;
+    const ch = Math.min(this.tall ? 180 * s : 150 * s, (H - gy - 110 * s - gap * 2) / 3);
+    cells.forEach((c, i) => {
+      const d = 0.4 + i * 0.07;
+      const al = easeOut(clamp((local - d) / 0.5));
+      const x = pad + (i % cols) * (cw + gap);
+      const cy = gy + Math.floor(i / cols) * (ch + gap) + (1 - al) * 30 * s;
+      ctx.save();
+      ctx.globalAlpha = al;
+      roundRect(ctx, x, cy, cw, ch, 26 * s);
+      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.lineWidth = 2 * s;
+      ctx.stroke();
+      ctx.restore();
+      drawText(ctx, c.v, x + cw / 2, cy + ch * 0.55, { size: Math.min(58 * s, ch * 0.38), weight: 900, align: "center", maxW: cw - 30 * s, alpha: al });
+      drawText(ctx, c.k.toUpperCase(), x + cw / 2, cy + ch * 0.55 + 46 * s, { size: 22 * s, weight: 700, align: "center", color: "rgba(255,255,255,0.6)", alpha: al, spacing: 3 * s });
+    });
+    drawText(ctx, "TRAVEL WRAP-UP", W / 2, H - 60 * s, { size: 26 * s, weight: 800, align: "center", color: "rgba(255,255,255,0.5)", spacing: 6 * s });
+  }
+
+  /** Time of a still that works as a summary poster. */
+  get posterTime(): number {
+    return this.duration - 0.05;
+  }
+}
+
+/** Interpolate between cameras, zooming out mid-way when they are far apart (like a map "fly to"). */
+function flyTo(a: Cam, b: Cam, t: number, viewR: number): Cam {
+  const between = angularDeg(a.center, b.center);
+  const half = Math.min(between / 2 + 4, 89);
+  const Rboth = Math.log(clamp((viewR * 0.95) / Math.sin((half * Math.PI) / 180), viewR * 1.05, viewR * 60));
+  const dip = Math.max(0, Math.min(a.logR, b.logR) - Rboth);
+  return {
+    center: greatCircle(a.center, b.center)(t),
+    logR: lerp(a.logR, b.logR, t) - dip * Math.sin(Math.PI * t),
+  };
+}
