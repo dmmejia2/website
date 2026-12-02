@@ -1670,3 +1670,343 @@ a {
 #opt-pace button {
   padding: 7px 10px;
 }
+
+/* ---------------- Customization ---------------- */
+.c-nav-btn {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  padding: 6px 12px;
+  margin-left: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(124, 240, 255, 0.45);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+.c-nav-btn:hover {
+  background: rgba(124, 240, 255, 0.1);
+}
+.c-card-head,
+.c-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.c-card-head h3,
+.c-block-head h3 {
+  margin: 0 !important;
+}
+.c-search-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.c-search-row .c-search {
+  flex: 1;
+  min-width: 0;
+}
+.c-search-row .c-search input {
+  margin-top: 0;
+}
+.c-sort select,
+.c-custom select {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: #0a1030;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 10px;
+  max-width: 100%;
+}
+.c-stub.is-excluded,
+.c-table tr.is-excluded {
+  opacity: 0.4;
+}
+.c-receipt {
+  position: relative;
+}
+.c-receipt-edit {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1.5px solid #1c0d00;
+  background: transparent;
+  color: #1c0d00;
+  cursor: pointer;
+}
+.c-receipt-edit:hover {
+  background: #1c0d00;
+  color: #fffdf6;
+}
+.c-receipt .c-empty,
+.c-cards .c-empty {
+  color: inherit;
+  opacity: 0.7;
+}
+
+.c-custom {
+  width: min(1040px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+}
+.c-custom-inner {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.c-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.c-tabs button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.c-tabs button[aria-selected="true"] {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+.c-custom h4 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.c-hint {
+  margin: 6px 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.c-fact-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-bottom: 12px;
+}
+.c-tool-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.c-tool-group b,
+.c-tool-group > span {
+  color: var(--muted);
+  font-weight: 800;
+  margin-right: 2px;
+}
+.c-tool-group button {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.c-tool-group button:hover {
+  border-color: var(--accent);
+}
+.c-fact-search {
+  margin-left: auto;
+}
+.c-fact-search input {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: #0a1030;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 10px;
+  width: 200px;
+  max-width: 100%;
+}
+.c-fact-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 280px);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 800px) {
+  .c-fact-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .c-fact-search {
+    margin-left: 0;
+  }
+}
+.c-fact-list {
+  max-height: 56vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+.c-fact-group {
+  margin-bottom: 14px;
+}
+.c-fact-group h4 {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  padding: 4px 0;
+  z-index: 1;
+}
+.c-fact-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+.c-fact-row:hover {
+  background: var(--panel-2);
+}
+.c-fact-row .lbl {
+  display: flex;
+  flex-direction: column;
+  font-weight: 700;
+  font-size: 14px;
+  min-width: 0;
+}
+.c-fact-row .lbl small {
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.c-fact-row.is-na .lbl {
+  opacity: 0.5;
+}
+.c-fact-row.is-na .lbl small {
+  color: var(--muted);
+}
+.c-pill-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.c-pill-check:has(input:checked) {
+  border-color: var(--accent);
+  background: rgba(124, 240, 255, 0.1);
+}
+.c-pill-check input,
+.c-checks input {
+  accent-color: var(--accent);
+}
+.c-fact-order {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+  max-height: 56vh;
+  overflow-y: auto;
+}
+.c-fact-order ol {
+  list-style: decimal inside;
+  margin: 0;
+  padding: 0;
+}
+.c-fact-order li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.c-fact-order li span {
+  flex: 1;
+  min-width: 0;
+}
+.c-fact-order li.is-na span {
+  opacity: 0.5;
+}
+.c-fact-order button {
+  font: inherit;
+  font-size: 12px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.c-fact-order button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.c-custom-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+}
+@media (max-width: 760px) {
+  .c-custom-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.c-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.c-checks .c-check {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  cursor: pointer;
+}
+.c-checks .c-check:has(input:checked) {
+  border-color: rgba(124, 240, 255, 0.5);
+  background: rgba(124, 240, 255, 0.06);
+}
+.c-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.c-custom .c-field input {
+  margin-top: 2px;
+}

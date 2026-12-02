@@ -4,7 +4,8 @@
  * departure board, a receipt of fast facts and a luggage tag.
  */
 import { ICONS, MODE_COLOR, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
-import { fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
+import { DEFAULT_RECEIPT, resolveFacts } from "./facts";
+import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
 
 export interface FusionOptions {
@@ -14,7 +15,36 @@ export interface FusionOptions {
   name: string;
   pace: number;
   camera?: CameraMode;
+  /** Chapter id → include. Omitted chapters follow the Length preset. */
+  chapters?: Record<string, boolean>;
+  /** Fact ids for the video's Fast facts receipt, in order. */
+  facts?: string[];
+  /** Intro line under the year, e.g. "Year in travel". */
+  tagline?: string;
+  /** Show the boarding pass during the journey (default on). */
+  showPass?: boolean;
+  /** Show the date / leg / distance header during the journey (default on). */
+  showHeader?: boolean;
 }
+
+/** Every chapter the Fusion video can show, with the Length presets that include it by default. */
+export const FUSION_CHAPTERS: { id: string; label: string; presets: Length[] }[] = [
+  { id: "intro", label: "Intro", presets: ["short", "standard", "long"] },
+  { id: "journey", label: "Journey (map)", presets: ["short", "standard", "long"] },
+  { id: "distance", label: "Distance odometer", presets: ["short", "standard", "long"] },
+  { id: "time", label: "Time in transit", presets: ["standard", "long"] },
+  { id: "passport", label: "Passport stamps", presets: ["short", "standard", "long"] },
+  { id: "departures", label: "Departure board", presets: ["short", "standard", "long"] },
+  { id: "route", label: "Top route", presets: ["standard", "long"] },
+  { id: "longest", label: "Longest trip", presets: ["standard", "long"] },
+  { id: "calendar", label: "Busiest month", presets: ["standard", "long"] },
+  { id: "carriers", label: "Carriers", presets: ["standard", "long"] },
+  { id: "compass", label: "Farthest & compass", presets: ["long"] },
+  { id: "facts", label: "Fast facts receipt", presets: ["long"] },
+  { id: "persona", label: "Travel personality", presets: ["short", "standard", "long"] },
+  { id: "summary", label: "Summary card", presets: ["short", "standard", "long"] },
+  { id: "passport_page", label: "Passport page", presets: ["standard", "long"] },
+];
 
 const FONT = "Archivo, 'Plus Jakarta Sans', system-ui, sans-serif";
 const NAVY = "#060A1C";
@@ -243,23 +273,28 @@ export class FusionRenderer {
     const st = this.stats;
     const L = this.opts.length;
     const dur = L === "long" ? 3.3 : 3;
+    const on = (id: string) => this.opts.chapters?.[id] ?? FUSION_CHAPTERS.find((c) => c.id === id)!.presets.includes(L);
     const list: Omit<Chapter, "start">[] = [];
-    const add = (label: string, d: number, draw: Chapter["draw"]) => list.push({ label, dur: d, draw });
-    add("Intro", this.globe.introLength, (c, t) => this.globe.renderIntro(c, t));
-    if (this.globe.journeyLength) add("Journey", this.globe.journeyLength, (c, t) => this.drawJourney(c, t));
-    add("Distance", dur, (c, t, d) => this.slideOdometer(c, t, d));
-    if (L !== "short") add("Time", dur, (c, t, d) => this.slideTime(c, t, d));
-    add("Passport", dur + 0.4, (c, t, d) => this.slidePassport(c, t, d));
-    if (st.topAirports.length || st.places.length) add("Departures", dur + 0.2, (c, t, d) => this.slideBoard(c, t, d));
-    if (st.topRoute && L !== "short") add("Route", dur, (c, t, d) => this.slideRoute(c, t, d));
-    if (st.longest && L !== "short") add("Longest", dur, (c, t, d) => this.slideLongest(c, t, d));
-    if (st.busiestMonth && L !== "short") add("Calendar", dur, (c, t, d) => this.slideCalendar(c, t, d));
-    if (st.carriers[0] && L !== "short") add("Carriers", dur, (c, t, d) => this.slideCarrier(c, t, d));
-    if (L === "long" && st.extremes && st.home && st.farthestFromHome) add("Compass", dur, (c, t, d) => this.slideCompass(c, t, d));
-    if (L === "long") add("Fast facts", dur + 0.8, (c, t, d) => this.slideReceipt(c, t, d));
-    add("Persona", dur, (c, t, d) => this.slideTag(c, t, d));
-    add("Summary", L === "short" ? 5 : 4.2, (c, t) => this.globe.renderOutro(c, t));
-    if (L !== "short") add("Passport page", 5, (c, t) => this.drawPassportPage(c, t));
+    const add = (id: string, label: string, d: number, ok: boolean, draw: Chapter["draw"]) => {
+      if (ok && on(id)) list.push({ label, dur: d, draw });
+    };
+    add("intro", "Intro", this.globe.introLength, true, (c, t) => this.globe.renderIntro(c, t));
+    add("journey", "Journey", this.globe.journeyLength, !!this.globe.journeyLength, (c, t) => this.drawJourney(c, t));
+    add("distance", "Distance", dur, true, (c, t, d) => this.slideOdometer(c, t, d));
+    add("time", "Time", dur, true, (c, t, d) => this.slideTime(c, t, d));
+    add("passport", "Passport", dur + 0.4, st.countries.length > 0, (c, t, d) => this.slidePassport(c, t, d));
+    add("departures", "Departures", dur + 0.2, !!(st.topAirports.length || st.places.length), (c, t, d) => this.slideBoard(c, t, d));
+    add("route", "Route", dur, !!st.topRoute, (c, t, d) => this.slideRoute(c, t, d));
+    add("longest", "Longest", dur, !!st.longest, (c, t, d) => this.slideLongest(c, t, d));
+    add("calendar", "Calendar", dur, !!st.busiestMonth, (c, t, d) => this.slideCalendar(c, t, d));
+    add("carriers", "Carriers", dur, !!st.carriers[0], (c, t, d) => this.slideCarrier(c, t, d));
+    add("compass", "Compass", dur, !!(st.extremes && st.home && st.farthestFromHome), (c, t, d) => this.slideCompass(c, t, d));
+    add("facts", "Fast facts", dur + 1.2, true, (c, t, d) => this.slideReceipt(c, t, d));
+    add("persona", "Persona", dur, true, (c, t, d) => this.slideTag(c, t, d));
+    add("summary", "Summary", L === "short" ? 5 : 4.2, true, (c, t) => this.globe.renderOutro(c, t));
+    add("passport_page", "Passport page", 5, true, (c, t) => this.drawPassportPage(c, t));
+    // Never render an empty video.
+    if (!list.length) list.push({ label: "Summary", dur: 5, draw: (c, t) => this.globe.renderOutro(c, t) });
     let t = 0;
     this.chaptersList = list.map((c) => {
       const ch = { ...c, start: t };
@@ -298,17 +333,25 @@ export class FusionRenderer {
     const pad = 64 * s;
     const headH = this.tall ? 420 * s : 220 * s;
 
+    const showHeader = this.opts.showHeader !== false;
+    const showPass = this.opts.showPass !== false;
+    if (!showHeader && !showPass) return;
     // Legibility gradients.
     const g = ctx.createLinearGradient(0, 0, 0, headH);
     g.addColorStop(0, "rgba(6,10,28,0.95)");
     g.addColorStop(1, "rgba(6,10,28,0)");
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, headH);
+    if (showHeader) ctx.fillRect(0, 0, W, headH);
     const g2 = ctx.createLinearGradient(0, H, 0, this.passY - 120 * s);
     g2.addColorStop(0, "rgba(6,10,28,0.95)");
     g2.addColorStop(1, "rgba(6,10,28,0)");
     ctx.fillStyle = g2;
-    ctx.fillRect(0, this.passY - 120 * s, W, H);
+    if (showPass) ctx.fillRect(0, this.passY - 120 * s, W, H);
+    if (showPass) {
+      if (js.overview) this.summaryPass(ctx, easeOut(clamp((local - (this.globe.journeyLength - 2.6)) / 0.6)));
+      else if (js.trip) this.boardingPass(ctx, js.trip, js.legIndex, js.legCount, js.q);
+    }
+    if (!showHeader) return;
 
     const top = this.tall ? 150 * s : 80 * s;
     const legTxt = js.overview ? `ALL ${js.legCount} LEGS` : `LEG ${String(js.legIndex + 1).padStart(2, "0")} / ${String(js.legCount).padStart(2, "0")}`;
@@ -318,8 +361,8 @@ export class FusionRenderer {
       ? "Every route."
       : fmtDate(js.trip!.date, multi ? { month: "short", day: "numeric", year: "numeric" } : { weekday: "short", month: "long", day: "numeric" });
     txt(ctx, title, pad, top + (this.tall ? 84 : 70) * s, { size: (this.tall ? 66 : 54) * s, weight: 800, maxW: W * 0.6 });
-    txt(ctx, fmtInt(js.miles), W - pad, top + 10 * s, { size: 56 * s, weight: 900, align: "right", color: CYAN });
-    txt(ctx, "MILES", W - pad, top + 44 * s, { size: 22 * s, weight: 700, align: "right", color: "rgba(255,255,255,0.6)", spacing: 3 * s });
+    txt(ctx, fmtInt(dist(js.miles)), W - pad, top + 10 * s, { size: 56 * s, weight: 900, align: "right", color: CYAN });
+    txt(ctx, unitWords().upper, W - pad, top + 44 * s, { size: 22 * s, weight: 700, align: "right", color: "rgba(255,255,255,0.6)", spacing: 3 * s });
     txt(ctx, `${js.countries} ${js.countries === 1 ? "COUNTRY" : "COUNTRIES"}`, W - pad, top + (this.tall ? 84 : 72) * s, {
       size: 24 * s,
       weight: 700,
@@ -327,8 +370,6 @@ export class FusionRenderer {
       spacing: 2 * s,
     });
 
-    if (js.overview) this.summaryPass(ctx, easeOut(clamp((local - (this.globe.journeyLength - 2.6)) / 0.6)));
-    else if (js.trip) this.boardingPass(ctx, js.trip, js.legIndex, js.legCount, js.q);
   }
 
   private boardingPass(ctx: CanvasRenderingContext2D, t: Trip, idx: number, total: number, q: number) {
@@ -435,7 +476,7 @@ export class FusionRenderer {
     const sw = x + w - 26 * s - sl;
     txt(ctx, "LEG", sl, y + band + h * 0.13, { size: h * 0.045, weight: 700, color: "rgba(255,255,255,0.5)", spacing: 2 * s });
     txt(ctx, `${idx + 1}/${total}`, sl, y + band + h * 0.27, { size: h * 0.13, weight: 900, color: accent, maxW: sw });
-    txt(ctx, `${fmtInt(t.distanceMi)} MI`, sl, y + band + h * 0.37, { size: h * 0.05, weight: 800, maxW: sw });
+    txt(ctx, `${fmtInt(dist(t.distanceMi))} ${unitWords().upperShort}`, sl, y + band + h * 0.37, { size: h * 0.05, weight: 800, maxW: sw });
     barcode(ctx, sl, y + h - h * 0.38, sw, h * 0.26, hash(t.id + t.date), "rgba(255,255,255,0.85)");
   }
 
@@ -457,7 +498,7 @@ export class FusionRenderer {
     ctx.restore();
     const st = this.stats;
     const cells: [string, string][] = [
-      ["MILES", fmtInt(st.miles)],
+      [unitWords().upper, fmtInt(dist(st.miles))],
       ["LEGS", fmtInt(st.legs)],
       ["COUNTRIES", fmtInt(st.countries.length)],
     ];
@@ -528,13 +569,13 @@ export class FusionRenderer {
     const cy = H * (this.tall ? 0.42 : 0.44);
     this.kicker(ctx, "You covered", cy - 260 * s, t, sty.ink);
     const pad = 80 * s;
-    const digits = String(Math.round(st.miles));
+    const digits = String(Math.round(dist(st.miles)));
     const n = Math.max(digits.length, 5);
     const gap = 14 * s;
     const cellW = Math.min(150 * s, (W - pad * 2 - (n - 1) * gap) / n);
     const cellH = cellW * 1.45;
     const prog = easeOut(clamp((t - 0.2) / 1.4));
-    const value = st.miles * prog;
+    const value = dist(st.miles) * prog;
     const shown = String(Math.floor(value)).padStart(n, "0");
     for (let i = 0; i < n; i++) {
       const x = pad + i * (cellW + gap);
@@ -556,7 +597,7 @@ export class FusionRenderer {
       ctx.restore();
     }
     const a = easeOut(clamp((t - 0.8) / 0.5));
-    txt(ctx, "miles", pad, cy + cellH * 0.65 + 40 * s, { size: 64 * s, weight: 800, alpha: a });
+    txt(ctx, unitWords().long, pad, cy + cellH * 0.65 + 40 * s, { size: 64 * s, weight: 800, alpha: a });
     const around = st.aroundEarth >= 1 ? `That's ${st.aroundEarth.toFixed(1)}× around the Earth` : `That's ${Math.round(st.aroundEarth * 100)}% of the way around the Earth`;
     txt(ctx, around, pad, cy + cellH * 0.65 + 110 * s, { size: 38 * s, weight: 500, alpha: a, maxW: W - pad * 2 });
     const rows: [string, string][] = [
@@ -624,7 +665,7 @@ export class FusionRenderer {
       drawIcon(ctx, m, pad + (1 - a) * W * 0.6 + 66 * s, y + th / 2, th * 0.42, MODE_COLOR[m], m === "flight" ? Math.PI / 2 : 0);
       const x0 = pad + (1 - a) * W * 0.6;
       txt(ctx, MODE_LABEL[m].toUpperCase(), x0 + 116 * s, y + th * 0.46, { size: th * 0.21, weight: 900, spacing: 2 * s });
-      txt(ctx, `${st.byMode[m].legs} legs · ${fmtInt(st.byMode[m].miles)} mi`, x0 + 116 * s, y + th * 0.76, { size: th * 0.16, weight: 500, color: "rgba(255,255,255,0.75)" });
+      txt(ctx, `${st.byMode[m].legs} legs · ${fmtInt(dist(st.byMode[m].miles))} ${unitWords().short}`, x0 + 116 * s, y + th * 0.76, { size: th * 0.16, weight: 500, color: "rgba(255,255,255,0.75)" });
       txt(ctx, fmtHours(st.byMode[m].minutes), x0 + w * 0.88, y + th * 0.6, { size: th * 0.24, weight: 900, align: "center", maxW: w * 0.21 });
       y += th + 16 * s;
     });
@@ -814,9 +855,9 @@ export class FusionRenderer {
     const pop = easeOutBack(clamp((t - 0.2) / 0.6));
     ctx.save();
     ctx.globalAlpha = clamp(pop);
-    txt(ctx, fmtInt(lt.distanceMi * easeOut(clamp((t - 0.2) / 1.1))), pad, top + 230 * s, { size: 230 * s, weight: 900, maxW: W - pad * 2 });
+    txt(ctx, fmtInt(dist(lt.distanceMi) * easeOut(clamp((t - 0.2) / 1.1))), pad, top + 230 * s, { size: 230 * s, weight: 900, maxW: W - pad * 2 });
     ctx.restore();
-    txt(ctx, `miles · ${fmtHours(lt.durationMin)}`, pad, top + 300 * s, { size: 56 * s, weight: 800, alpha: easeOut(clamp((t - 0.45) / 0.5)) });
+    txt(ctx, `${unitWords().long} · ${fmtHours(lt.durationMin)}`, pad, top + 300 * s, { size: 56 * s, weight: 800, alpha: easeOut(clamp((t - 0.45) / 0.5)) });
     const a = easeOutBack(clamp((t - 0.6) / 0.6));
     const w = W - pad * 2;
     const h = this.tall ? 400 * s : 280 * s;
@@ -841,7 +882,7 @@ export class FusionRenderer {
     ctx.restore();
     const sf = this.stats.shortestFlight;
     if (sf && sf !== lt) {
-      txt(ctx, `Shortest flight: ${sf.from.code} → ${sf.to.code} · ${fmtInt(sf.distanceMi)} mi`, pad, y + h + 90 * s, {
+      txt(ctx, `Shortest flight: ${sf.from.code} → ${sf.to.code} · ${fmtInt(dist(sf.distanceMi))} ${unitWords().short}`, pad, y + h + 90 * s, {
         size: 34 * s,
         weight: 600,
         alpha: easeOut(clamp((t - 1.2) / 0.5)) * 0.85,
@@ -865,7 +906,7 @@ export class FusionRenderer {
     ctx.globalAlpha = clamp(pop);
     txt(ctx, MONTHS[st.busiestMonth!.month], pad, top + 190 * s, { size: 190 * s, weight: 900, maxW: W - pad * 2 });
     ctx.restore();
-    txt(ctx, `${st.busiestMonth!.legs} legs · ${fmtInt(st.busiestMonth!.miles)} miles`, pad, top + 260 * s, { size: 44 * s, weight: 800, alpha: easeOut(clamp((t - 0.4) / 0.5)) });
+    txt(ctx, `${st.busiestMonth!.legs} legs · ${fmtInt(dist(st.busiestMonth!.miles))} ${unitWords().long}`, pad, top + 260 * s, { size: 44 * s, weight: 800, alpha: easeOut(clamp((t - 0.4) / 0.5)) });
     const cols = this.tall ? 3 : 6;
     const rows = 12 / cols;
     const gap = 16 * s;
@@ -888,7 +929,7 @@ export class FusionRenderer {
       txt(ctx, MONTHS[i].slice(0, 3).toUpperCase(), x + 20 * s, y + 46 * s, { size: 28 * s, weight: 800, color: ink, alpha: a, spacing: 2 * s });
       if (m.legs) {
         txt(ctx, `${m.legs}`, x + 20 * s, y + ch - 22 * s, { size: Math.min(72 * s, ch * 0.45), weight: 900, color: ink, alpha: a });
-        txt(ctx, `${fmtInt(m.miles)} mi`, x + cw - 18 * s, y + ch - 26 * s, { size: 22 * s, weight: 700, color: ink, alpha: a * 0.85, align: "right", maxW: cw * 0.55 });
+        txt(ctx, `${fmtInt(dist(m.miles))} ${unitWords().short}`, x + cw - 18 * s, y + ch - 26 * s, { size: 22 * s, weight: 700, color: ink, alpha: a * 0.85, align: "right", maxW: cw * 0.55 });
       }
     });
     this.footer(ctx, sty.ink, t, d);
@@ -905,7 +946,7 @@ export class FusionRenderer {
     const top = H * (this.tall ? 0.14 : 0.09);
     this.kicker(ctx, "Farthest from home", top, t, sty.ink);
     txt(ctx, st.farthestFromHome!.place.city, pad, top + 140 * s, { size: 130 * s, weight: 900, maxW: W - pad * 2, alpha: clamp(easeOutBack(clamp((t - 0.2) / 0.6))) });
-    txt(ctx, `${fmtInt(st.farthestFromHome!.miles)} miles from ${st.home!.city}`, pad, top + 200 * s, { size: 40 * s, weight: 700, alpha: easeOut(clamp((t - 0.4) / 0.5)), maxW: W - pad * 2 });
+    txt(ctx, `${fmtInt(dist(st.farthestFromHome!.miles))} ${unitWords().long} from ${st.home!.city}`, pad, top + 200 * s, { size: 40 * s, weight: 700, alpha: easeOut(clamp((t - 0.4) / 0.5)), maxW: W - pad * 2 });
     const r = Math.min(W * 0.26, (H - top - 440 * s) * 0.32);
     const cx = W / 2;
     const cy = top + 280 * s + r + 90 * s;
@@ -955,18 +996,11 @@ export class FusionRenderer {
     const s = this.s;
     const { W, H } = this;
     this.slideBg(ctx, sty, "receipt", t);
-    const rows: [string, string][] = [
-      ["Trips", fmtInt(st.journeys)],
-      ["Travel days", fmtInt(st.travelDays)],
-      ["Cities", fmtInt(st.cities.length)],
-    ];
-    if (st.weekday) rows.push(["Favorite day", WEEKDAYS[st.weekday.day]]);
-    if (st.redEyes) rows.push(["Red-eyes", String(st.redEyes)]);
-    if (st.earlyBirds) rows.push(["Before 7am", String(st.earlyBirds)]);
-    if (st.equatorCrossings) rows.push(["Equator crossings", String(st.equatorCrossings)]);
-    if (st.international) rows.push(["International legs", String(st.international)]);
-    if (st.carriers[0]) rows.push(["Top carrier", st.carriers[0].item]);
-    rows.push(["Est. CO₂", `${(st.co2Kg / 1000).toFixed(1)} t`]);
+    // As many of the chosen facts as fit on the slip.
+    const maxRows = this.tall ? 13 : 9;
+    const rows: [string, string][] = resolveFacts(this.opts.facts ?? DEFAULT_RECEIPT, st)
+      .slice(0, maxRows)
+      .map((f) => [f.label, f.value]);
     const w = Math.min(W - 160 * s, 780 * s);
     const x = (W - w) / 2;
     const lineH = this.tall ? 64 * s : Math.min(54 * s, (H - 440 * s) / (rows.length + 4));
@@ -1014,13 +1048,13 @@ export class FusionRenderer {
     const fs = Math.min(32 * s, lineH * 0.55);
     for (const [k, v] of rows) {
       y += lineH;
-      txt(ctx, k, x + 50 * s, y - lineH * 0.3, { size: fs, weight: 600, color: ink, maxW: w * 0.5 });
-      txt(ctx, v, x + w - 50 * s, y - lineH * 0.3, { size: fs, weight: 800, color: ink, align: "right", maxW: w * 0.42 });
+      txt(ctx, k, x + 50 * s, y - lineH * 0.3, { size: fs, weight: 600, color: ink, maxW: w * 0.44 });
+      txt(ctx, v, x + w - 50 * s, y - lineH * 0.3, { size: fs, weight: 800, color: ink, align: "right", maxW: w * 0.46 });
     }
     dash(y + 10 * s);
     y += 70 * s;
-    txt(ctx, "TOTAL MILES", x + 50 * s, y, { size: 40 * s, weight: 900, color: ink });
-    txt(ctx, fmtInt(st.miles), x + w - 50 * s, y, { size: 40 * s, weight: 900, color: ink, align: "right" });
+    txt(ctx, `TOTAL ${unitWords().upper}`, x + 50 * s, y, { size: 40 * s, weight: 900, color: ink });
+    txt(ctx, fmtInt(dist(st.miles)), x + w - 50 * s, y, { size: 40 * s, weight: 900, color: ink, align: "right" });
     barcode(ctx, x + 60 * s, y + 36 * s, w - 120 * s, 76 * s, 2026, ink);
     ctx.restore();
     this.footer(ctx, sty.ink, t, d);
@@ -1167,7 +1201,7 @@ export class FusionRenderer {
     txt(ctx, "in travel", pad, top + 170 * s, { size: 64 * s, weight: 800, color: grad as unknown as string, alpha: a });
 
     const rows: [string, string][] = [
-      ["MILES", fmtInt(st.miles)],
+      [unitWords().upper, fmtInt(dist(st.miles))],
       ["HOURS", fmtInt(st.minutes / 60)],
       ["LEGS", fmtInt(st.legs)],
       ["COUNTRIES", fmtInt(st.countries.length)],
@@ -1214,7 +1248,7 @@ export class FusionRenderer {
     });
     const top1 = st.topAirports[0]?.item ?? st.places[0]?.item;
     const mrz1 = `P<${(n || "TRAVELER").toUpperCase().replace(/[^A-Z]/g, "")}<<${st.label.replace(/\D/g, "")}<<${st.legs}LEGS`.padEnd(44, "<").slice(0, 44);
-    const mrz2 = `${Math.round(st.miles)}MI<<${st.countries.length}CTY<<${top1 ? shortCode(top1) : "XXX"}`.padEnd(44, "<").slice(0, 44);
+    const mrz2 = `${Math.round(dist(st.miles))}${unitWords().upperShort}<<${st.countries.length}CTY<<${top1 ? shortCode(top1) : "XXX"}`.padEnd(44, "<").slice(0, 44);
     const my = H - (this.tall ? 130 : 56) * s;
     txt(ctx, mrz1, W / 2, my - 44 * s, { size: 30 * s, weight: 600, align: "center", color: "rgba(255,255,255,0.75)", maxW: W - pad * 2, alpha: a });
     txt(ctx, mrz2, W / 2, my, { size: 30 * s, weight: 600, align: "center", color: "rgba(255,255,255,0.75)", maxW: W - pad * 2, alpha: a });

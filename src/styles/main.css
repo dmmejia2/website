@@ -348,6 +348,12 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
   border-radius: 1px;
 }
 
+.nav-links a.nav-travel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
 .nav-links a.nav-cta {
   margin-left: 0.5rem;
   background: var(--rust);

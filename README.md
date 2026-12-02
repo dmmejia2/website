@@ -43,7 +43,7 @@ Links render from `src/data/contact.ts` (email, LinkedIn, GitHub, Google Scholar
 
 ## Travel Wrap-Up (`/travel/`)
 
-Prototype pages that turn a spreadsheet of trips into a year-in-travel recap and an animated map video. The home hero's “Travel Wrap-Up” button (and a footer link) opens `/travel/`, a picker with a thumbnail for each version:
+Prototype pages that turn a spreadsheet of trips into a year-in-travel recap and an animated map video. The nav bar's “Travel” link, the home hero's “Travel Wrap-Up” button and a footer link open `/travel/`, a picker with a thumbnail for each version:
 
 | URL | Version | Page |
 |-----|---------|------|
@@ -60,6 +60,7 @@ Prototype pages that turn a spreadsheet of trips into a year-in-travel recap and
 - Video renders on a canvas and encodes to H.264 MP4 with WebCodecs (`mediabunny`), with a real-time MediaRecorder fallback.
 - Nothing is stored server-side; “Save trips to Excel” exports what you entered so you can re-import later.
 - Every version has **Plane speed** (¼× to 2×, default ½×; longer trips always take longer than short ones) and **Camera** (Frame each trip, Follow plane, No zoom). Both are `pace` and `camera` options on the renderers.
+- Version C has a **Customize** panel: pick fast facts (catalog of ~80 in `src/travel/facts.ts`) for the receipt, the Highlights cards and the video's receipt slide, reorder the receipt, choose video chapters, intro title and overlays, include/exclude travel modes, set the home base, switch miles/kilometers, sort the trip list and show/hide recap sections. Choices are remembered in the browser.
 - Add `?sample` to any version's URL (e.g. `/travel/c/?sample`) to load the sample itinerary on open.
 - **Version B** (`/travel/b/`, “Travel Journal”) is a second full interface for comparison: light paper/journal look, ticket ledger, phone preview with chapters, a magazine-style recap, and its own video style (flat map, boarding passes, passport stamps, departure board). Page: `travel/b/index.html` + `src/travel/journal.ts`; video: `src/travel/renderer-journal.ts`. It shares the importer, stats, template and exporter with Version A.
 - **Version C** (`/travel/c/`) combines A and B: A's dark neon look with every component from both. Video style picker (Fusion A+B, Globe A, Journal B); the Fusion video (`src/travel/renderer-c.ts`) puts B's boarding passes, odometer, stamps, departure board, receipt and luggage tag on A's globe and gradient slides, and ends with A's summary plus a passport page. The page (`src/travel/fusion.ts`) has ticket/table trip views, search and mode filters, an add-trip dialog, chapters, a recap with A's highlight cards and B's route map, board, calendar, stamps and receipt, and optional “remember my trips in this browser”.

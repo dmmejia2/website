@@ -4,7 +4,7 @@
  */
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
 import { ICONS, type CameraMode, type Length, type MapData } from "./renderer";
-import { fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
+import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
 
 export interface JournalOptions {
@@ -538,7 +538,7 @@ export class JournalRenderer {
     ctx.globalAlpha = clamp(a2);
     txt(ctx, this.stats.label, 0, 0, { family: SERIF, weight: 900, size: 330 * s, align: "center", color: INK, maxW: W - 140 * s });
     ctx.restore();
-    txt(ctx, `${fmtInt(this.stats.legs)} LEGS · ${fmtInt(this.stats.countries.length)} COUNTRIES · ${fmtInt(this.stats.miles)} MILES`, W / 2, cy + 160 * s, {
+    txt(ctx, `${fmtInt(this.stats.legs)} LEGS · ${fmtInt(this.stats.countries.length)} COUNTRIES · ${fmtInt(dist(this.stats.miles))} ${unitWords().upper}`, W / 2, cy + 160 * s, {
       family: MONO,
       weight: 500,
       size: 30 * s,
@@ -789,8 +789,8 @@ export class JournalRenderer {
     const miles = overview ? this.stats.miles : leg!.milesBefore + leg!.trip.distanceMi * q;
     const countries = overview ? this.stats.countries.length : Math.max(1, leg!.countriesBefore + (q > 0.97 ? 0 : 0));
     void local;
-    txt(ctx, fmtInt(miles), W - pad, top + 12 * s, { family: MONO, weight: 500, size: 52 * s, align: "right" });
-    txt(ctx, "MILES SO FAR", W - pad, top + 46 * s, { family: MONO, weight: 500, size: 20 * s, align: "right", color: MUTED, spacing: 3 * s });
+    txt(ctx, fmtInt(dist(miles)), W - pad, top + 12 * s, { family: MONO, weight: 500, size: 52 * s, align: "right" });
+    txt(ctx, `${unitWords().upper} SO FAR`, W - pad, top + 46 * s, { family: MONO, weight: 500, size: 20 * s, align: "right", color: MUTED, spacing: 3 * s });
     txt(ctx, `${countries} ${countries === 1 ? "COUNTRY" : "COUNTRIES"}`, W - pad, top + (this.tall ? 92 : 80) * s, {
       family: MONO,
       weight: 500,
@@ -923,7 +923,7 @@ export class JournalRenderer {
     const idx = this.legs.indexOf(leg) + 1;
     txt(ctx, "LEG", stubL, y + band + h * 0.14, { family: MONO, weight: 500, size: h * 0.045, color: MUTED, spacing: 2 * s });
     txt(ctx, `${idx}/${this.legs.length}`, stubL, y + band + h * 0.27, { family: SERIF, weight: 900, size: h * 0.12, maxW: stubW });
-    txt(ctx, `${fmtInt(t.distanceMi)} MI`, stubL, y + band + h * 0.37, { family: MONO, weight: 500, size: h * 0.05, maxW: stubW });
+    txt(ctx, `${fmtInt(dist(t.distanceMi))} ${unitWords().upperShort}`, stubL, y + band + h * 0.37, { family: MONO, weight: 500, size: h * 0.05, maxW: stubW });
     barcode(ctx, stubL, y + h - h * 0.38, stubW, h * 0.26, hash(t.id + t.date));
   }
 
@@ -945,7 +945,7 @@ export class JournalRenderer {
     ctx.restore();
     const st = this.stats;
     const cells: [string, string][] = [
-      ["MILES", fmtInt(st.miles)],
+      [unitWords().upper, fmtInt(dist(st.miles))],
       ["LEGS", fmtInt(st.legs)],
       ["COUNTRIES", fmtInt(st.countries.length)],
     ];
@@ -969,14 +969,14 @@ export class JournalRenderer {
     const cy = H * (this.tall ? 0.4 : 0.42);
     this.kicker(ctx, "Distance traveled", cy - 260 * s, easeOut(clamp(t / 0.5)));
     // Odometer wheels.
-    const digits = fmtInt(st.miles).replace(/,/g, "");
+    const digits = fmtInt(dist(st.miles)).replace(/,/g, "");
     const n = Math.max(digits.length, 5);
     const pad = 72 * s;
     const cellW = Math.min(150 * s, (W - pad * 2 - (n - 1) * 12 * s) / n);
     const cellH = cellW * 1.45;
     const x0 = pad;
     const prog = easeOut(clamp((t - 0.2) / 1.4));
-    const value = st.miles * prog;
+    const value = dist(st.miles) * prog;
     const shown = String(Math.floor(value)).padStart(n, "0");
     for (let i = 0; i < n; i++) {
       const x = x0 + i * (cellW + 12 * s);
@@ -1003,7 +1003,7 @@ export class JournalRenderer {
       ctx.restore();
     }
     const a = easeOut(clamp((t - 0.9) / 0.5));
-    txt(ctx, "miles", pad, cy + cellH * 0.65 + 20 * s, { family: SERIF, weight: 500, italic: true, size: 80 * s, alpha: a });
+    txt(ctx, unitWords().long, pad, cy + cellH * 0.65 + 20 * s, { family: SERIF, weight: 500, italic: true, size: 80 * s, alpha: a });
     const around = st.aroundEarth >= 1 ? `${st.aroundEarth.toFixed(1)} trips around the Earth` : `${Math.round(st.aroundEarth * 100)}% of the way around the Earth`;
     txt(ctx, around, pad, cy + cellH * 0.65 + 100 * s, { family: SANS, weight: 600, size: 44 * s, alpha: a, maxW: W - pad * 2 });
     txt(ctx, `…or ${st.toMoonPct.toFixed(st.toMoonPct < 10 ? 1 : 0)}% of the way to the Moon.`, pad, cy + cellH * 0.65 + 160 * s, {
@@ -1055,7 +1055,7 @@ export class JournalRenderer {
       ctx.fillRect(0, 0, 18 * s, th);
       drawIcon(ctx, m, 70 * s, th / 2, th * 0.42, J_MODE_COLOR[m], m === "flight" ? Math.PI / 2 : 0);
       txt(ctx, MODE_LABEL[m].toUpperCase(), 120 * s, th * 0.45, { family: MONO, weight: 500, size: th * 0.2, spacing: 3 * s });
-      txt(ctx, `${st.byMode[m].legs} legs · ${fmtInt(st.byMode[m].miles)} mi`, 120 * s, th * 0.75, { family: SANS, weight: 500, size: th * 0.17, color: MUTED });
+      txt(ctx, `${st.byMode[m].legs} legs · ${fmtInt(dist(st.byMode[m].miles))} ${unitWords().short}`, 120 * s, th * 0.75, { family: SANS, weight: 500, size: th * 0.17, color: MUTED });
       txt(ctx, fmtHours(st.byMode[m].minutes), w * 0.89, th * 0.62, { family: SERIF, weight: 800, size: th * 0.26, align: "center", maxW: w * 0.2 });
       ctx.restore();
       y += th + 18 * s;
@@ -1266,9 +1266,9 @@ export class JournalRenderer {
     const pad = 72 * s;
     const top = H * (this.tall ? 0.2 : 0.12);
     this.kicker(ctx, `Longest ${lt.mode === "flight" ? "flight" : "haul"}`, top, easeOut(clamp(t / 0.5)));
-    const miles = fmtInt(lt.distanceMi * easeOut(clamp((t - 0.15) / 1)));
+    const miles = fmtInt(dist(lt.distanceMi) * easeOut(clamp((t - 0.15) / 1)));
     txt(ctx, miles, pad, top + 220 * s, { family: SERIF, weight: 900, size: 230 * s, maxW: W - pad * 2 });
-    txt(ctx, `miles · ${fmtHours(lt.durationMin)}`, pad, top + 290 * s, { family: SERIF, weight: 500, italic: true, size: 60 * s });
+    txt(ctx, `${unitWords().long} · ${fmtHours(lt.durationMin)}`, pad, top + 290 * s, { family: SERIF, weight: 500, italic: true, size: 60 * s });
     // A big ticket stub, rotated, dropping in.
     const a = easeOutBack(clamp((t - 0.6) / 0.6));
     const w = W - pad * 2;
@@ -1300,7 +1300,7 @@ export class JournalRenderer {
     ctx.restore();
     if (this.stats.shortestFlight && this.stats.shortestFlight !== lt) {
       const sf = this.stats.shortestFlight;
-      txt(ctx, `Shortest flight: ${sf.from.code} → ${sf.to.code}, ${fmtInt(sf.distanceMi)} mi`, pad, y + h + 90 * s, {
+      txt(ctx, `Shortest flight: ${sf.from.code} → ${sf.to.code}, ${fmtInt(dist(sf.distanceMi))} ${unitWords().short}`, pad, y + h + 90 * s, {
         family: SANS,
         weight: 500,
         size: 36 * s,
@@ -1321,7 +1321,7 @@ export class JournalRenderer {
     const top = H * (this.tall ? 0.16 : 0.1);
     this.kicker(ctx, "Busiest month", top, easeOut(clamp(t / 0.5)));
     txt(ctx, MONTHS[st.busiestMonth!.month], pad, top + 170 * s, { family: SERIF, weight: 900, size: 180 * s, alpha: easeOut(clamp((t - 0.1) / 0.5)), maxW: W - pad * 2 });
-    txt(ctx, `${st.busiestMonth!.legs} legs · ${fmtInt(st.busiestMonth!.miles)} miles`, pad, top + 240 * s, { family: SANS, weight: 600, size: 44 * s, alpha: easeOut(clamp((t - 0.3) / 0.5)) });
+    txt(ctx, `${st.busiestMonth!.legs} legs · ${fmtInt(dist(st.busiestMonth!.miles))} ${unitWords().long}`, pad, top + 240 * s, { family: SANS, weight: 600, size: 44 * s, alpha: easeOut(clamp((t - 0.3) / 0.5)) });
     const cols = this.tall ? 3 : 6;
     const rows = 12 / cols;
     const gap = 16 * s;
@@ -1348,7 +1348,7 @@ export class JournalRenderer {
       txt(ctx, MONTHS[i].slice(0, 3).toUpperCase(), x + 20 * s, y + 46 * s, { family: MONO, weight: 500, size: 28 * s, color: ink, alpha: a, spacing: 2 * s });
       if (m.legs) {
         txt(ctx, `${m.legs}`, x + 20 * s, y + ch - 22 * s, { family: SERIF, weight: 900, size: Math.min(70 * s, ch * 0.45), color: ink, alpha: a });
-        txt(ctx, `${fmtInt(m.miles)} mi`, x + cw - 18 * s, y + ch - 26 * s, { family: MONO, weight: 500, size: 22 * s, color: ink, alpha: a, align: "right", maxW: cw * 0.55 });
+        txt(ctx, `${fmtInt(dist(m.miles))} ${unitWords().short}`, x + cw - 18 * s, y + ch - 26 * s, { family: MONO, weight: 500, size: 22 * s, color: ink, alpha: a, align: "right", maxW: cw * 0.55 });
       }
     });
     this.footer(ctx, "Calendar", t, d);
@@ -1365,7 +1365,7 @@ export class JournalRenderer {
     this.kicker(ctx, "Farthest from home", top, easeOut(clamp(t / 0.5)));
     if (st.farthestFromHome) {
       txt(ctx, st.farthestFromHome.place.city, pad, top + 130 * s, { family: SERIF, weight: 900, size: 120 * s, maxW: W - pad * 2 });
-      txt(ctx, `${fmtInt(st.farthestFromHome.miles)} miles from ${st.home!.city}`, pad, top + 190 * s, { family: SANS, weight: 500, size: 40 * s, color: MUTED, maxW: W - pad * 2 });
+      txt(ctx, `${fmtInt(dist(st.farthestFromHome.miles))} ${unitWords().long} from ${st.home!.city}`, pad, top + 190 * s, { family: SANS, weight: 500, size: 40 * s, color: MUTED, maxW: W - pad * 2 });
     }
     const cx = W / 2;
     const r = Math.min(W * 0.27, (H - top - 420 * s) * 0.34);
@@ -1482,8 +1482,8 @@ export class JournalRenderer {
     }
     dash(y - 10 * s);
     y += 50 * s;
-    txt(ctx, "TOTAL MILES", x + 50 * s, y, { family: MONO, weight: 500, size: 40 * s });
-    txt(ctx, fmtInt(st.miles), x + w - 50 * s, y, { family: MONO, weight: 500, size: 40 * s, align: "right" });
+    txt(ctx, `TOTAL ${unitWords().upper}`, x + 50 * s, y, { family: MONO, weight: 500, size: 40 * s });
+    txt(ctx, fmtInt(dist(st.miles)), x + w - 50 * s, y, { family: MONO, weight: 500, size: 40 * s, align: "right" });
     barcode(ctx, x + 60 * s, y + 40 * s, w - 120 * s, 80 * s, 2026);
     ctx.restore();
     this.footer(ctx, "Receipt", t, d);
@@ -1595,7 +1595,7 @@ export class JournalRenderer {
     txt(ctx, "in travel", pad, top + 170 * s, { family: SERIF, weight: 500, italic: true, size: 64 * s, alpha: a });
 
     const rows: [string, string][] = [
-      ["MILES", fmtInt(st.miles)],
+      [unitWords().upper, fmtInt(dist(st.miles))],
       ["HOURS", fmtInt(st.minutes / 60)],
       ["LEGS", fmtInt(st.legs)],
       ["COUNTRIES", fmtInt(st.countries.length)],
@@ -1639,7 +1639,7 @@ export class JournalRenderer {
     });
     // Machine-readable zone.
     const mrz1 = `P<${(this.opts.name.trim() || "TRAVELER").toUpperCase().replace(/[^A-Z]/g, "")}<<${st.label.replace(/\D/g, "")}<<${st.legs}LEGS`.padEnd(44, "<").slice(0, 44);
-    const mrz2 = `${fmtInt(st.miles).replace(/,/g, "")}MI<<${st.countries.length}CTY<<${shortCode(st.topAirports[0]?.item ?? st.places[0].item)}`.padEnd(44, "<").slice(0, 44);
+    const mrz2 = `${fmtInt(dist(st.miles)).replace(/,/g, "")}${unitWords().upperShort}<<${st.countries.length}CTY<<${shortCode(st.topAirports[0]?.item ?? st.places[0].item)}`.padEnd(44, "<").slice(0, 44);
     const my = H - (this.tall ? 130 : 60) * s;
     txt(ctx, mrz1, W / 2, my - 44 * s, { family: MONO, weight: 500, size: 30 * s, align: "center", maxW: W - pad * 2, alpha: a });
     txt(ctx, mrz2, W / 2, my, { family: MONO, weight: 500, size: 30 * s, align: "center", maxW: W - pad * 2, alpha: a });

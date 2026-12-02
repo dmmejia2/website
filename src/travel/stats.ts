@@ -84,7 +84,12 @@ function persona(s: Omit<WrapStats, "persona">): { title: string; line: string }
   return { title: "The Explorer", line: "Every trip a new story." };
 }
 
-export function computeStats(trips: Trip[], label: string): WrapStats {
+export interface StatsOptions {
+  /** Place code (e.g. "ELP") to treat as home instead of guessing it. */
+  home?: string;
+}
+
+export function computeStats(trips: Trip[], label: string, opts: StatsOptions = {}): WrapStats {
   const sorted = [...trips].sort((a, b) => (a.date + (a.departTime ?? "")).localeCompare(b.date + (b.departTime ?? "")));
   const byMode = Object.fromEntries(MODES.map((m) => [m, { legs: 0, miles: 0, minutes: 0 }])) as WrapStats["byMode"];
   let miles = 0;
@@ -163,7 +168,8 @@ export function computeStats(trips: Trip[], label: string): WrapStats {
     sorted.filter((t, i) => i === 0 || t.date !== sorted[i - 1].date).map((t) => t.from),
     (p) => p.city
   );
-  const home = homeCandidates[0]?.item ?? places[0]?.item;
+  const chosenHome = opts.home ? places.find((p) => p.item.code === opts.home)?.item : undefined;
+  const home = chosenHome ?? homeCandidates[0]?.item ?? places[0]?.item;
   let farthestFromHome: WrapStats["farthestFromHome"];
   if (home) {
     for (const p of places) {
@@ -231,6 +237,22 @@ export function computeStats(trips: Trip[], label: string): WrapStats {
 }
 
 export const fmtInt = (n: number) => Math.round(n).toLocaleString("en-US");
+
+/* ---------------- Display units (Version C sets these; A and B stay in miles) ---------------- */
+
+export type Units = "mi" | "km";
+let units: Units = "mi";
+export const setUnits = (u: Units) => void (units = u);
+export const getUnits = () => units;
+/** Converts a distance stored in miles to the display unit. */
+export const dist = (mi: number) => (units === "km" ? mi * 1.609344 : mi);
+/** "1,234 mi" / "1,986 km". */
+export const fmtDist = (mi: number) => `${fmtInt(dist(mi))} ${units}`;
+/** Unit words for labels: short "mi", long "miles", upper "MILES", title "Miles". */
+export const unitWords = () =>
+  units === "km"
+    ? { short: "km", long: "kilometers", upper: "KILOMETERS", upperShort: "KM", title: "Kilometers" }
+    : { short: "mi", long: "miles", upper: "MILES", upperShort: "MI", title: "Miles" };
 export const fmtHours = (min: number) => {
   const h = Math.floor(min / 60);
   const m = Math.round(min % 60);

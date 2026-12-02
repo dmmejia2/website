@@ -23,6 +23,7 @@
           <a href="#studio">Studio</a>
           <a href="#recap">Recap</a>
           <a href="#ledger">Trips</a>
+          <button type="button" class="c-nav-btn" data-customize="facts">Customize</button>
         </nav>
         <div class="c-bar-links">
           <a href="/travel/">All versions</a>
@@ -104,7 +105,18 @@
           <button type="button" data-v="tickets" aria-pressed="true">Tickets</button>
           <button type="button" data-v="table" aria-pressed="false">Table</button>
         </div>
-        <label class="c-search"><span class="visually-hidden">Search trips</span><input id="search" type="search" placeholder="Search code, city, carrier…" /></label>
+        <div class="c-search-row">
+          <label class="c-search"><span class="visually-hidden">Search trips</span><input id="search" type="search" placeholder="Search code, city, carrier…" /></label>
+          <label class="c-sort"><span class="visually-hidden">Sort trips</span>
+            <select id="opt-sort">
+              <option value="date">Oldest first</option>
+              <option value="date-desc">Newest first</option>
+              <option value="distance">Longest first</option>
+              <option value="duration">Most time first</option>
+              <option value="mode">By mode</option>
+            </select>
+          </label>
+        </div>
         <div class="c-filter" id="mode-filter" role="group" aria-label="Filter by mode"></div>
         <ol class="c-stubs" id="stubs"></ol>
         <div class="c-table-wrap" id="table-wrap" hidden>
@@ -151,7 +163,7 @@
 
       <aside class="c-side">
         <div class="c-card">
-          <h3>Edition</h3>
+          <div class="c-card-head"><h3>Edition</h3><button type="button" class="c-btn c-btn-ghost c-btn-sm" data-customize="video">Customize…</button></div>
           <div class="c-field">
             <span>Video style</span>
             <div class="c-chips" id="opt-style" role="radiogroup" aria-label="Video style">
@@ -221,40 +233,41 @@
     <section class="c-recap" id="recap" hidden aria-labelledby="recap-h">
       <p class="c-eyebrow" id="recap-kicker">The recap</p>
       <h2 id="recap-h"></h2>
-      <div class="c-persona" id="persona"></div>
-      <div class="c-figures" id="figures"></div>
-      <div class="c-block c-highlights-block">
-        <h3>Highlights</h3>
+      <div class="c-persona" id="persona" data-section="persona"></div>
+      <div class="c-figures" id="figures" data-section="figures"></div>
+      <div class="c-block c-highlights-block" data-section="highlights">
+        <div class="c-block-head"><h3>Highlights</h3><button type="button" class="c-btn c-btn-ghost c-btn-sm" data-customize="facts">Customize</button></div>
         <div class="c-cards" id="highlights"></div>
       </div>
-      <div class="c-map-wrap">
+      <div class="c-map-wrap" data-section="map">
         <canvas class="c-routes" id="routes-map" aria-label="Map of all routes"></canvas>
         <div class="c-legend" id="legend"></div>
       </div>
       <div class="c-grid-3">
-        <div class="c-block">
+        <div class="c-block" data-section="board">
           <h3>Departure board</h3>
           <table class="c-board" id="board"></table>
         </div>
-        <div class="c-block">
-          <h3>Miles by month</h3>
+        <div class="c-block" data-section="months">
+          <h3 id="months-h">Miles by month</h3>
           <div class="c-cal" id="cal"></div>
           <h3>Calendar</h3>
           <div class="c-tiles" id="tiles"></div>
           <h3>How you moved</h3>
           <div class="c-modes" id="modes"></div>
         </div>
-        <div class="c-receipt">
+        <div class="c-receipt" data-section="facts">
           <h3>Fast facts</h3>
+          <button type="button" class="c-receipt-edit" data-customize="facts">Customize</button>
           <dl class="c-facts" id="facts"></dl>
-          <p class="c-receipt-total"><span>Total miles</span><b id="facts-total"></b></p>
+          <p class="c-receipt-total"><span id="facts-total-label">Total miles</span><b id="facts-total"></b></p>
         </div>
       </div>
-      <div class="c-block">
+      <div class="c-block" data-section="stamps">
         <h3>Passport stamps</h3>
         <div class="c-stamps" id="stamps"></div>
       </div>
-      <div class="c-grid-3">
+      <div class="c-grid-3" data-section="rankings">
         <div class="c-block"><h3>Top carriers</h3><ol class="c-rank" id="rank-carriers"></ol></div>
         <div class="c-block"><h3>Top routes</h3><ol class="c-rank" id="rank-routes"></ol></div>
         <div class="c-block"><h3>Aircraft &amp; vehicles</h3><ol class="c-rank" id="rank-vehicles"></ol></div>
@@ -298,6 +311,93 @@
           <button type="submit" class="c-btn c-btn-primary">Add trip</button>
         </div>
       </form>
+    </dialog>
+    <dialog class="c-dialog c-custom" id="custom-dialog" aria-labelledby="custom-h">
+      <div class="c-custom-inner">
+        <div class="c-dialog-head">
+          <h2 id="custom-h">Customize</h2>
+          <button type="button" class="c-x" id="custom-close" aria-label="Close">×</button>
+        </div>
+        <div class="c-tabs" role="tablist" aria-label="Customize sections">
+          <button type="button" role="tab" data-tab="facts" aria-selected="true">Fast facts</button>
+          <button type="button" role="tab" data-tab="video" aria-selected="false">Video</button>
+          <button type="button" role="tab" data-tab="trips" aria-selected="false">Trips &amp; units</button>
+          <button type="button" role="tab" data-tab="recap" aria-selected="false">Recap page</button>
+        </div>
+
+        <section class="c-tab-panel" data-panel="facts" role="tabpanel">
+          <p class="c-hint">Choose what appears on the <b>receipt</b> (also the video's Fast facts slide) and in the <b>Highlights</b> cards. Values come from your current trips; facts your data can't answer are greyed out.</p>
+          <div class="c-fact-tools">
+            <span class="c-tool-group"><b>Receipt</b><button type="button" data-act="r-all">All</button><button type="button" data-act="r-none">None</button><button type="button" data-act="r-def">Defaults</button></span>
+            <span class="c-tool-group"><b>Cards</b><button type="button" data-act="c-all">All</button><button type="button" data-act="c-none">None</button><button type="button" data-act="c-def">Defaults</button></span>
+            <label class="c-fact-search"><span class="visually-hidden">Search facts</span><input type="search" id="fact-search" placeholder="Search facts…" /></label>
+          </div>
+          <div class="c-fact-layout">
+            <div class="c-fact-list" id="fact-list"></div>
+            <aside class="c-fact-order">
+              <h4>Receipt order</h4>
+              <p class="c-hint">Use the arrows to reorder. The video shows as many as fit, from the top.</p>
+              <ol id="receipt-order"></ol>
+            </aside>
+          </div>
+        </section>
+
+        <section class="c-tab-panel" data-panel="video" role="tabpanel" hidden>
+          <div class="c-custom-cols">
+            <div>
+              <h4>Chapters in the Fusion video</h4>
+              <div class="c-tool-group">
+                <span>Start from</span>
+                <button type="button" data-preset="short">Short</button>
+                <button type="button" data-preset="standard">Standard</button>
+                <button type="button" data-preset="long">Long</button>
+                <button type="button" data-preset="all">Everything</button>
+                <button type="button" data-preset="follow">Follow Length setting</button>
+              </div>
+              <div class="c-checks" id="chapter-list"></div>
+              <p class="c-hint" id="chapter-note"></p>
+            </div>
+            <div>
+              <h4>Text &amp; overlays</h4>
+              <label class="c-field"><span>Intro title (under the year)</span><input id="opt-tagline" maxlength="40" placeholder="Year in travel" /></label>
+              <label class="c-check"><input type="checkbox" id="opt-showpass" checked /> Boarding pass during the journey</label>
+              <label class="c-check"><input type="checkbox" id="opt-showheader" checked /> Date, leg and distance header</label>
+              <p class="c-hint">Format, length, plane speed, camera and video style are in the Edition panel next to the preview.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="c-tab-panel" data-panel="trips" role="tabpanel" hidden>
+          <div class="c-custom-cols">
+            <div>
+              <h4>Include in the wrap-up</h4>
+              <div class="c-checks" id="mode-include"></div>
+              <p class="c-hint">Unchecked modes stay in your trip list (dimmed) but are left out of the video, recap and facts.</p>
+              <h4>Home base</h4>
+              <label class="c-field"><span class="visually-hidden">Home base</span><select id="opt-home"></select></label>
+              <p class="c-hint">Used for “farthest from home”, international legs and favorite country abroad.</p>
+            </div>
+            <div>
+              <h4>Distance units</h4>
+              <div class="c-checks c-radios">
+                <label class="c-check"><input type="radio" name="units" value="mi" checked /> Miles</label>
+                <label class="c-check"><input type="radio" name="units" value="km" /> Kilometers</label>
+              </div>
+              <p class="c-hint">Changes the page and the Fusion, Globe and Journal videos.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="c-tab-panel" data-panel="recap" role="tabpanel" hidden>
+          <h4>Sections on the recap page</h4>
+          <div class="c-checks" id="section-list"></div>
+        </section>
+
+        <div class="c-dialog-foot">
+          <button type="button" class="c-btn c-btn-quiet c-btn-sm" id="custom-reset">Reset all customizations</button>
+          <button type="button" class="c-btn c-btn-primary" id="custom-done">Done</button>
+        </div>
+      </div>
     </dialog>
     <datalist id="airport-list"></datalist>
 

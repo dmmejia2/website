@@ -4,10 +4,11 @@ import { geoGraticule10, geoNaturalEarth1, geoPath } from "d3-geo";
 import { buildTrip, importFile, type TripInput } from "./importer";
 import { airportOptions, describePlace, loadPlaces, resolvePlace } from "./places";
 import { loadMap, MODE_COLOR, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
-import { FusionRenderer } from "./renderer-c";
+import { FusionRenderer, FUSION_CHAPTERS } from "./renderer-c";
+import { DEFAULT_CARDS, DEFAULT_RECEIPT, FACT_GROUPS, FACTS, resolveFacts } from "./facts";
 import { JournalRenderer } from "./renderer-journal";
 import { sampleInputs } from "./sample";
-import { computeStats, fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
+import { computeStats, dist, fmtDate, fmtDist, fmtHours, fmtInt, MONTHS, setUnits, unitWords, type Units, type WrapStats } from "./stats";
 import { MODE_LABEL, MODES, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { COLUMNS, downloadWorkbook } from "./workbook";
 
@@ -28,6 +29,106 @@ type Style = "fusion" | "globe" | "journal";
 
 const STORE_KEY = "travel-wrapup-c:trips";
 const KEEP_KEY = "travel-wrapup-c:keep";
+const PREFS_KEY = "travel-wrapup-c:prefs";
+
+/* ---------------- Customization (remembered in this browser) ---------------- */
+
+const RECAP_SECTIONS: [string, string][] = [
+  ["persona", "Travel personality banner"],
+  ["figures", "Big numbers"],
+  ["highlights", "Highlight cards"],
+  ["map", "Route map"],
+  ["board", "Departure board"],
+  ["months", "Months, calendar & travel mix"],
+  ["facts", "Fast facts receipt"],
+  ["stamps", "Passport stamps"],
+  ["rankings", "Top carriers, routes & vehicles"],
+];
+
+type Sort = "date" | "date-desc" | "distance" | "duration" | "mode";
+
+interface Prefs {
+  receipt: string[];
+  cards: string[];
+  /** null = follow the Length preset. */
+  chapters: Record<string, boolean> | null;
+  sections: Record<string, boolean>;
+  modes: Partial<Record<Mode, boolean>>;
+  home: string;
+  units: Units;
+  tagline: string;
+  showPass: boolean;
+  showHeader: boolean;
+  sort: Sort;
+  // Edition settings, so the page comes back the way you left it.
+  name?: string;
+  size?: [number, number];
+  length?: Length;
+  pace?: number;
+  camera?: CameraMode;
+  style?: Style;
+}
+
+const defaultPrefs = (): Prefs => ({
+  receipt: [...DEFAULT_RECEIPT],
+  cards: [...DEFAULT_CARDS],
+  chapters: null,
+  sections: Object.fromEntries(RECAP_SECTIONS.map(([id]) => [id, true])),
+  modes: {},
+  home: "",
+  units: "mi",
+  tagline: "Year in travel",
+  showPass: true,
+  showHeader: true,
+  sort: "date",
+});
+
+let prefs: Prefs = defaultPrefs();
+
+function loadPrefs() {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (raw) prefs = { ...defaultPrefs(), ...(JSON.parse(raw) as Partial<Prefs>) };
+  } catch {
+    prefs = defaultPrefs();
+  }
+  if (prefs.name != null) state.name = prefs.name;
+  if (prefs.size) state.size = prefs.size;
+  if (prefs.length) state.length = prefs.length;
+  if (prefs.pace) state.pace = prefs.pace;
+  if (prefs.camera) state.camera = prefs.camera;
+  if (prefs.style) state.style = prefs.style;
+  setUnits(prefs.units);
+}
+
+function savePrefs() {
+  prefs.name = state.name;
+  prefs.size = state.size;
+  prefs.length = state.length;
+  prefs.pace = state.pace;
+  prefs.camera = state.camera;
+  prefs.style = state.style;
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* storage unavailable: settings last for this visit only */
+  }
+}
+
+/** Reflect state in the Edition chips (after restoring saved settings). */
+function syncEditionControls() {
+  const press = (id: string, v: string) =>
+    $(id)
+      .querySelectorAll<HTMLButtonElement>("button[data-v]")
+      .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+  press("opt-format", state.size.join("x"));
+  press("opt-length", state.length);
+  press("opt-pace", String(state.pace));
+  press("opt-camera", state.camera);
+  press("opt-style", state.style);
+  $<HTMLInputElement>("opt-name").value = state.name;
+  $<HTMLSelectElement>("opt-sort").value = prefs.sort;
+}
 
 const state = {
   trips: [] as Trip[],
@@ -394,8 +495,13 @@ function refresh() {
   rebuild();
 }
 
+/** Trips that count toward the wrap-up: the selected year, minus any excluded modes. */
+const wrapTrips = () => filteredTrips().filter((t) => prefs.modes[t.mode] !== false);
+
 function rebuild() {
-  const trips = filteredTrips();
+  savePrefs();
+  setUnits(prefs.units);
+  const trips = wrapTrips();
   if (!trips.length) {
     renderer = null;
     setPlaying(false);
@@ -403,10 +509,22 @@ function rebuild() {
   }
   const years = yearsOf(trips);
   const label = years.length > 1 ? `${years[0]}–${years[years.length - 1]}` : years[0];
-  stats = computeStats(trips, label);
+  stats = computeStats(trips, label, { home: prefs.home || undefined });
   renderRecap(stats);
   if (!map) return;
-  const opts = { width: state.size[0], height: state.size[1], length: state.length, name: state.name, pace: state.pace, camera: state.camera };
+  const opts = {
+    width: state.size[0],
+    height: state.size[1],
+    length: state.length,
+    name: state.name,
+    pace: state.pace,
+    camera: state.camera,
+    tagline: prefs.tagline,
+    chapters: prefs.chapters ?? undefined,
+    facts: prefs.receipt,
+    showPass: prefs.showPass,
+    showHeader: prefs.showHeader,
+  };
   renderer =
     state.style === "globe" ? new WrapRenderer(stats, map, opts) : state.style === "journal" ? new JournalRenderer(stats, map, opts) : new FusionRenderer(stats, map, opts);
   playhead = playhead > 0 ? Math.min(playhead, renderer.duration) : 1.6;
@@ -433,17 +551,28 @@ function renderLedger() {
       (state.modeFilter === "all" || t.mode === state.modeFilter) &&
       (!q || [t.from.code, t.to.code, t.from.city, t.to.city, t.carrier, t.number, t.tripName, t.from.country, t.to.country].some((v) => v?.toLowerCase().includes(q)))
   );
+  const byDate = (a: Trip, b: Trip) => (a.date + (a.departTime ?? "")).localeCompare(b.date + (b.departTime ?? ""));
+  const sorters: Record<Sort, (a: Trip, b: Trip) => number> = {
+    date: byDate,
+    "date-desc": (a, b) => byDate(b, a),
+    distance: (a, b) => b.distanceMi - a.distanceMi,
+    duration: (a, b) => b.durationMin - a.durationMin,
+    mode: (a, b) => MODES.indexOf(a.mode) - MODES.indexOf(b.mode) || byDate(a, b),
+  };
+  list.sort(sorters[prefs.sort] ?? byDate);
+  const groupByMonth = prefs.sort === "date" || prefs.sort === "date-desc";
+  const excluded = (t: Trip) => (prefs.modes[t.mode] === false ? " is-excluded" : "");
   $("studio").classList.toggle("is-table", state.view === "table");
   $("stubs").hidden = state.view !== "tickets";
   $("table-wrap").hidden = state.view !== "table";
   $("trip-rows").innerHTML = list
     .map(
-      (t) => `<tr data-id="${t.id}" title="Jump the preview to this leg">
+      (t) => `<tr data-id="${t.id}" class="${excluded(t)}" title="Jump the preview to this leg">
         <td>${fmtDate(t.date, { month: "short", day: "numeric", year: "numeric" })}</td>
         <td><span class="c-mode-pill" style="--c:${MODE_COLOR[t.mode]}">${MODE_LABEL[t.mode]}</span></td>
         <td><b>${esc(shortCode(t.from))}</b> → <b>${esc(shortCode(t.to))}</b><div class="muted">${esc(t.from.city)} → ${esc(t.to.city)}</div></td>
         <td>${esc([t.carrier, t.number].filter(Boolean).join(" · "))}</td>
-        <td class="num">${fmtInt(t.distanceMi)}${t.distanceGiven ? "" : "<sup title='Estimated'>*</sup>"}</td>
+        <td class="num">${fmtInt(dist(t.distanceMi))}${t.distanceGiven ? "" : "<sup title='Estimated'>*</sup>"}</td>
         <td class="num">${fmtHours(t.durationMin)}${t.durationGiven ? "" : "<sup title='Estimated'>*</sup>"}</td>
         <td><button type="button" class="c-x-sm" data-del="${t.id}" aria-label="Remove ${esc(t.from.code)} to ${esc(t.to.code)}">×</button></td>
       </tr>`
@@ -454,17 +583,17 @@ function renderLedger() {
     list
       .map((t) => {
         const month = t.date.slice(0, 7);
-        const header = month !== lastMonth ? `<li class="c-month">${MONTHS[Number(t.date.slice(5, 7)) - 1]} ${t.date.slice(0, 4)}</li>` : "";
+        const header = groupByMonth && month !== lastMonth ? `<li class="c-month">${MONTHS[Number(t.date.slice(5, 7)) - 1]} ${t.date.slice(0, 4)}</li>` : "";
         lastMonth = month;
         const meta = [t.carrier, t.number].filter(Boolean).join(" · ") || MODE_LABEL[t.mode];
-        return `${header}<li class="c-stub" data-id="${t.id}" style="--c:${MODE_COLOR[t.mode]}" tabindex="0" title="Jump the preview to this leg">
+        return `${header}<li class="c-stub${excluded(t)}" data-id="${t.id}" style="--c:${MODE_COLOR[t.mode]}" tabindex="0" title="Jump the preview to this leg">
           <div class="d"><b>${t.date.slice(8, 10)}</b><span>${fmtDate(t.date, { weekday: "short" })}</span></div>
           <div class="r">
             <div class="codes"><b>${esc(shortCode(t.from))}</b><i aria-hidden="true">→</i><b>${esc(shortCode(t.to))}</b></div>
             <div class="meta">${esc(t.from.city)} → ${esc(t.to.city)}</div>
             <div class="meta">${esc(meta)}</div>
           </div>
-          <div class="e"><b>${fmtInt(t.distanceMi)}</b><span>mi${t.distanceGiven ? "" : "*"}</span><span>${fmtHours(t.durationMin)}</span></div>
+          <div class="e"><b>${fmtInt(dist(t.distanceMi))}</b><span>${unitWords().short}${t.distanceGiven ? "" : "*"}</span><span>${fmtHours(t.durationMin)}</span></div>
           <button type="button" class="c-stub-del" data-del="${t.id}" aria-label="Remove ${esc(t.from.code)} to ${esc(t.to.code)}">×</button>
         </li>`;
       })
@@ -681,18 +810,18 @@ function drawRoutesMap(s: WrapStats) {
 function renderRecap(s: WrapStats) {
   $("recap-kicker").innerHTML = `<span class="c-dot"></span> The recap · ${esc(s.label)}`;
   const top = s.topAirports[0] ?? s.places[0];
-  $("recap-h").innerHTML = `In ${esc(s.label)} you covered <span class="c-grad">${fmtInt(s.miles)} miles</span> across ${s.countries.length} ${
+  $("recap-h").innerHTML = `In ${esc(s.label)} you covered <span class="c-grad">${fmtInt(dist(s.miles))} ${unitWords().long}</span> across ${s.countries.length} ${
     s.countries.length === 1 ? "country" : "countries"
   } and ${s.continents.length} ${s.continents.length === 1 ? "continent" : "continents"}, mostly out of ${esc(top ? shortCode(top.item) : "home")}.`;
   $("persona").innerHTML = `<span>Your travel personality</span><strong>${esc(s.persona.title)}</strong><em>${esc(s.persona.line)}</em>`;
   const fig = (n: string, label: string, note = "") => `<figure><b>${esc(n)}</b><figcaption>${esc(label)}${note ? `<span>${esc(note)}</span>` : ""}</figcaption></figure>`;
   $("figures").innerHTML = [
-    fig(fmtInt(s.miles), "Miles", s.aroundEarth >= 1 ? `${s.aroundEarth.toFixed(1)}× around the Earth` : `${Math.round(s.aroundEarth * 100)}% around the Earth`),
+    fig(fmtInt(dist(s.miles)), unitWords().title, s.aroundEarth >= 1 ? `${s.aroundEarth.toFixed(1)}× around the Earth` : `${Math.round(s.aroundEarth * 100)}% around the Earth`),
     fig(fmtInt(s.minutes / 60), "Hours in transit", `${(s.minutes / 1440).toFixed(1)} days`),
     fig(fmtInt(s.legs), "Legs", `${s.journeys} trips · ${s.travelDays} travel days`),
     fig(String(s.countries.length), "Countries", s.continents.join(" · ")),
     fig(String(s.cities.length), "Cities", top ? `Top: ${top.item.city}` : ""),
-    fig(s.longest ? `${fmtInt(s.longest.distanceMi)}` : "—", "Longest leg (mi)", s.longest ? `${shortCode(s.longest.from)} → ${shortCode(s.longest.to)}` : ""),
+    fig(s.longest ? `${fmtInt(dist(s.longest.distanceMi))}` : "—", `Longest leg (${unitWords().short})`, s.longest ? `${shortCode(s.longest.from)} → ${shortCode(s.longest.to)}` : ""),
   ].join("");
   $("legend").innerHTML = MODES.filter((m) => s.byMode[m].legs)
     .map((m) => `<span><i style="--c:${MODE_COLOR[m]}" class="${m === "flight" ? "" : "dash"}"></i>${MODE_LABEL[m]} · ${s.byMode[m].legs}</span>`)
@@ -705,36 +834,23 @@ function renderRecap(s: WrapStats) {
   $("cal").innerHTML = s.months
     .map(
       (m, i) =>
-        `<div class="${s.busiestMonth?.month === i ? "hot" : ""}" title="${MONTHS[i]}: ${m.legs} legs, ${fmtInt(m.miles)} mi"><span class="bar"><span style="height:${Math.max(3, (m.miles / max) * 100)}%"></span></span><em>${MONTHS[i][0]}</em></div>`
+        `<div class="${s.busiestMonth?.month === i ? "hot" : ""}" title="${MONTHS[i]}: ${m.legs} legs, ${fmtDist(m.miles)}"><span class="bar"><span style="height:${Math.max(3, (m.miles / max) * 100)}%"></span></span><em>${MONTHS[i][0]}</em></div>`
     )
     .join("");
   $("tiles").innerHTML = s.months
     .map(
       (m, i) =>
-        `<div class="${s.busiestMonth?.month === i ? "hot" : ""}" style="--v:${m.miles / max}" title="${MONTHS[i]}: ${m.legs} legs, ${fmtInt(m.miles)} mi"><span>${MONTHS[i].slice(0, 3)}</span><b>${m.legs || ""}</b></div>`
+        `<div class="${s.busiestMonth?.month === i ? "hot" : ""}" style="--v:${m.miles / max}" title="${MONTHS[i]}: ${m.legs} legs, ${fmtDist(m.miles)}"><span>${MONTHS[i].slice(0, 3)}</span><b>${m.legs || ""}</b></div>`
     )
     .join("");
   const card = (k: string, v: string, sub = "") => `<div class="card"><span class="k">${esc(k)}</span><strong>${esc(v)}</strong>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</div>`;
-  $("highlights").innerHTML = [
-    card("Miles", fmtInt(s.miles), s.aroundEarth >= 1 ? `${s.aroundEarth.toFixed(1)}× around Earth` : `${Math.round(s.aroundEarth * 100)}% around Earth`),
-    card("In transit", fmtHours(s.minutes), `${(s.minutes / 1440).toFixed(1)} days`),
-    card("Legs", fmtInt(s.legs), `${s.journeys} trips · ${s.travelDays} travel days`),
-    card("Countries", String(s.countries.length), s.continents.join(", ")),
-    card("Cities", String(s.cities.length)),
-    top ? card("Top spot", shortCode(top.item), `${top.item.city} · ${top.count} visits`) : "",
-    s.topRoute ? card("Top route", `${shortCode(s.topRoute.a)} ⇄ ${shortCode(s.topRoute.b)}`, `${s.topRoute.count} times`) : "",
-    s.longest ? card("Longest", `${fmtInt(s.longest.distanceMi)} mi`, `${shortCode(s.longest.from)} → ${shortCode(s.longest.to)}`) : "",
-    s.farthestFromHome && s.home ? card("Farthest from home", s.farthestFromHome.place.city, `${fmtInt(s.farthestFromHome.miles)} mi from ${s.home.city}`) : "",
-    s.busiestMonth ? card("Busiest month", MONTHS[s.busiestMonth.month], `${s.busiestMonth.legs} legs`) : "",
-    s.weekday ? card("Favorite day", WEEKDAYS[s.weekday.day], `${s.weekday.legs} departures`) : "",
-    s.carriers[0] ? card("Top carrier", s.carriers[0].item, `${s.carriers[0].count} legs`) : "",
-    card("Est. CO₂", `${(s.co2Kg / 1000).toFixed(1)} t`, "rough per-passenger estimate"),
-    s.redEyes ? card("Red-eyes", String(s.redEyes)) : "",
-    s.earlyBirds ? card("Before 7am", String(s.earlyBirds), "early departures") : "",
-    s.equatorCrossings ? card("Equator crossings", String(s.equatorCrossings)) : "",
-    s.international ? card("International legs", String(s.international)) : "",
-  ].join("");
-  $("facts-total").textContent = fmtInt(s.miles);
+  $("highlights").innerHTML =
+    resolveFacts(prefs.cards, s, state.trips)
+      .map((f) => card(f.label, f.value, f.note))
+      .join("") || `<p class="c-empty">No highlight cards selected. Use Customize to pick some.</p>`;
+  $("facts-total").textContent = fmtInt(dist(s.miles));
+  $("facts-total-label").textContent = `Total ${unitWords().long}`;
+  $("months-h").textContent = `${unitWords().title} by month`;
   const modes = MODES.filter((m) => s.byMode[m].legs);
   $("modes").innerHTML = modes
     .map(
@@ -742,23 +858,10 @@ function renderRecap(s: WrapStats) {
         `<div class="c-mode-row" style="--c:${MODE_COLOR[m]}"><span class="lbl"><i></i>${MODE_LABEL[m]}</span><span class="track"><span style="width:${(s.byMode[m].minutes / s.minutes) * 100}%"></span></span><span class="val">${s.byMode[m].legs} · ${fmtHours(s.byMode[m].minutes)}</span></div>`
     )
     .join("");
-  const facts: [string, string][] = [
-    ["Top route", s.topRoute ? `${shortCode(s.topRoute.a)} ⇄ ${shortCode(s.topRoute.b)} ×${s.topRoute.count}` : "—"],
-    ["Farthest from home", s.farthestFromHome ? `${s.farthestFromHome.place.city} · ${fmtInt(s.farthestFromHome.miles)} mi` : "—"],
-    ["Busiest month", s.busiestMonth ? `${MONTHS[s.busiestMonth.month]} · ${s.busiestMonth.legs} legs` : "—"],
-    ["Favorite day", s.weekday ? WEEKDAYS[s.weekday.day] : "—"],
-    ["Biggest day", s.bigDay ? `${fmtDate(s.bigDay.date)} · ${fmtInt(s.bigDay.miles)} mi` : "—"],
-    ["Shortest flight", s.shortestFlight ? `${s.shortestFlight.from.code} → ${s.shortestFlight.to.code} · ${fmtInt(s.shortestFlight.distanceMi)} mi` : "—"],
-    ["Northernmost", s.extremes?.north.city ?? "—"],
-    ["Southernmost", s.extremes?.south.city ?? "—"],
-    ["Red-eyes", String(s.redEyes)],
-    ["Departures before 7am", String(s.earlyBirds)],
-    ["Equator crossings", String(s.equatorCrossings)],
-    ["International legs", String(s.international)],
-    ["Of the way to the Moon", `${s.toMoonPct.toFixed(1)}%`],
-    ["Est. CO₂ (per passenger)", `${(s.co2Kg / 1000).toFixed(1)} t`],
-  ];
-  $("facts").innerHTML = facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("");
+  const facts: [string, string][] = resolveFacts(prefs.receipt, s, state.trips).map((f) => [f.label, f.value]);
+  $("facts").innerHTML = facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("") || `<p class="c-empty">No facts selected.</p>`;
+  document.querySelectorAll<HTMLElement>("[data-section]").forEach((el) => (el.hidden = prefs.sections[el.dataset.section!] === false));
+  if ($<HTMLDialogElement>("custom-dialog").open) renderCustomize();
   const colors = ["#7CF0FF", "#C29BFF", "#FF6B9A", "#FFA45C", "#5CFFB8", "#FFD166"];
   $("stamps").innerHTML = s.countries
     .map((c, i) => {
@@ -791,8 +894,11 @@ async function init() {
     (c) => `<tr><td><b>${esc(c.header)}</b>${c.required ? ' <em>required</em>' : ""}</td><td>${esc(c.example || "—")}</td><td>${esc(c.help)}</td></tr>`
   ).join("");
   const saved = restore();
+  loadPrefs();
   wireControls();
   wireDialog();
+  wireCustomize();
+  syncEditionControls();
   void loadPlaces().catch((e) => toast(esc((e as Error).message), "error", true));
   const fonts = Promise.all(
     [
@@ -819,3 +925,202 @@ async function init() {
 }
 
 void init();
+
+
+/* ---------------- Customize dialog ---------------- */
+
+let customTab = "facts";
+let factQuery = "";
+
+function chapterOn(id: string): boolean {
+  return prefs.chapters?.[id] ?? FUSION_CHAPTERS.find((c) => c.id === id)!.presets.includes(state.length);
+}
+
+function renderCustomize() {
+  // Tabs.
+  document.querySelectorAll<HTMLButtonElement>("#custom-dialog [data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === customTab)));
+  document.querySelectorAll<HTMLElement>("#custom-dialog [data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== customTab));
+
+  // Facts: grouped list with live values.
+  const values = new Map(stats ? resolveFacts(FACTS.map((f) => f.id), stats, state.trips).map((f) => [f.id, f.value]) : []);
+  const q = factQuery.toLowerCase();
+  $("fact-list").innerHTML = FACT_GROUPS.map((g) => {
+    const rows = FACTS.filter((f) => f.group === g && (!q || f.label.toLowerCase().includes(q)));
+    if (!rows.length) return "";
+    return `<div class="c-fact-group"><h4>${esc(g)}</h4>${rows
+      .map((f) => {
+        const v = values.get(f.id);
+        return `<div class="c-fact-row${v ? "" : " is-na"}">
+          <span class="lbl">${esc(f.label)}<small>${v ? esc(v) : "Not enough data"}</small></span>
+          <label class="c-pill-check"><input type="checkbox" data-fact="${f.id}" data-list="receipt" ${prefs.receipt.includes(f.id) ? "checked" : ""} /> Receipt</label>
+          <label class="c-pill-check"><input type="checkbox" data-fact="${f.id}" data-list="cards" ${prefs.cards.includes(f.id) ? "checked" : ""} /> Card</label>
+        </div>`;
+      })
+      .join("")}</div>`;
+  }).join("") || `<p class="c-empty">No facts match.</p>`;
+  const label = (id: string) => FACTS.find((f) => f.id === id)?.label ?? id;
+  $("receipt-order").innerHTML = prefs.receipt
+    .map(
+      (id, i) => `<li${values.get(id) ? "" : ' class="is-na"'}><span>${esc(label(id))}</span>
+        <button type="button" data-move="${i}" data-dir="-1" aria-label="Move ${esc(label(id))} up" ${i === 0 ? "disabled" : ""}>↑</button>
+        <button type="button" data-move="${i}" data-dir="1" aria-label="Move ${esc(label(id))} down" ${i === prefs.receipt.length - 1 ? "disabled" : ""}>↓</button></li>`
+    )
+    .join("") || `<li class="c-empty">Nothing selected.</li>`;
+
+  // Video.
+  $("chapter-list").innerHTML = FUSION_CHAPTERS.map(
+    (c) => `<label class="c-check"><input type="checkbox" data-chapter="${c.id}" ${chapterOn(c.id) ? "checked" : ""} /> ${esc(c.label)}</label>`
+  ).join("");
+  $("chapter-note").textContent = prefs.chapters
+    ? "Custom chapter list. Choose “Follow Length setting” to go back to the presets."
+    : `Following the Length setting (${state.length}). Ticking a box switches to a custom list.`;
+  if (state.style !== "fusion") $("chapter-note").textContent += " Chapters apply to the Fusion video style.";
+  $<HTMLInputElement>("opt-tagline").value = prefs.tagline;
+  $<HTMLInputElement>("opt-showpass").checked = prefs.showPass;
+  $<HTMLInputElement>("opt-showheader").checked = prefs.showHeader;
+
+  // Trips.
+  const present = new Set(state.trips.map((t) => t.mode));
+  $("mode-include").innerHTML = MODES.filter((m) => present.has(m))
+    .map(
+      (m) =>
+        `<label class="c-check"><input type="checkbox" data-mode="${m}" ${prefs.modes[m] !== false ? "checked" : ""} /> <i class="c-swatch" style="--c:${MODE_COLOR[m]}"></i>${MODE_LABEL[m]}</label>`
+    )
+    .join("");
+  const places = new Map<string, { label: string; n: number }>();
+  for (const t of filteredTrips())
+    for (const p of [t.from, t.to]) {
+      const e = places.get(p.code) ?? { label: `${shortCode(p)} · ${p.city}`, n: 0 };
+      e.n++;
+      places.set(p.code, e);
+    }
+  const auto = stats?.home && !prefs.home ? ` (${shortCode(stats.home)})` : "";
+  $("opt-home").innerHTML =
+    `<option value="">Automatic${esc(auto)}</option>` +
+    [...places.entries()]
+      .sort((a, b) => b[1].n - a[1].n)
+      .map(([code, p]) => `<option value="${esc(code)}" ${prefs.home === code ? "selected" : ""}>${esc(p.label)}</option>`)
+      .join("");
+  document.querySelectorAll<HTMLInputElement>('#custom-dialog input[name="units"]').forEach((r) => (r.checked = r.value === prefs.units));
+
+  // Recap sections.
+  $("section-list").innerHTML = RECAP_SECTIONS.map(
+    ([id, l]) => `<label class="c-check"><input type="checkbox" data-sect="${id}" ${prefs.sections[id] !== false ? "checked" : ""} /> ${esc(l)}</label>`
+  ).join("");
+}
+
+function openCustomize(tab = "facts") {
+  customTab = tab;
+  renderCustomize();
+  const dlg = $<HTMLDialogElement>("custom-dialog");
+  if (!dlg.open) dlg.showModal();
+}
+
+/** Apply a preference change everywhere. */
+function applyPrefs() {
+  renderLedger();
+  rebuild();
+  renderCustomize();
+}
+
+function wireCustomize() {
+  const dlg = $<HTMLDialogElement>("custom-dialog");
+  document.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-customize]");
+    if (b) openCustomize(b.dataset.customize);
+  });
+  $("custom-close").addEventListener("click", () => dlg.close());
+  $("custom-done").addEventListener("click", () => dlg.close());
+  $("custom-reset").addEventListener("click", () => {
+    if (!confirm("Reset facts, chapters, sections, units and other customizations to their defaults?")) return;
+    const keep = { name: state.name, size: state.size, length: state.length, pace: state.pace, camera: state.camera, style: state.style };
+    prefs = { ...defaultPrefs(), ...keep };
+    syncEditionControls();
+    applyPrefs();
+  });
+  dlg.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const tab = t.closest<HTMLElement>("[data-tab]")?.dataset.tab;
+    if (tab) {
+      customTab = tab;
+      renderCustomize();
+      return;
+    }
+    const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
+    if (act) {
+      const all = FACTS.map((f) => f.id);
+      if (act === "r-all") prefs.receipt = [...prefs.receipt, ...all.filter((id) => !prefs.receipt.includes(id))];
+      if (act === "r-none") prefs.receipt = [];
+      if (act === "r-def") prefs.receipt = [...DEFAULT_RECEIPT];
+      if (act === "c-all") prefs.cards = [...prefs.cards, ...all.filter((id) => !prefs.cards.includes(id))];
+      if (act === "c-none") prefs.cards = [];
+      if (act === "c-def") prefs.cards = [...DEFAULT_CARDS];
+      applyPrefs();
+      return;
+    }
+    const mv = t.closest<HTMLButtonElement>("[data-move]");
+    if (mv) {
+      const i = Number(mv.dataset.move);
+      const j = i + Number(mv.dataset.dir);
+      if (j >= 0 && j < prefs.receipt.length) {
+        [prefs.receipt[i], prefs.receipt[j]] = [prefs.receipt[j], prefs.receipt[i]];
+        applyPrefs();
+        $("receipt-order").querySelectorAll<HTMLButtonElement>(`[data-move="${j}"][data-dir="${mv.dataset.dir}"]`)[0]?.focus();
+      }
+      return;
+    }
+    const preset = t.closest<HTMLElement>("[data-preset]")?.dataset.preset;
+    if (preset) {
+      if (preset === "follow") prefs.chapters = null;
+      else
+        prefs.chapters = Object.fromEntries(
+          FUSION_CHAPTERS.map((c) => [c.id, preset === "all" ? true : c.presets.includes(preset as Length)])
+        );
+      applyPrefs();
+    }
+  });
+  dlg.addEventListener("change", (e) => {
+    const t = e.target as HTMLInputElement;
+    if (t.dataset.fact) {
+      const key = t.dataset.list === "cards" ? "cards" : "receipt";
+      prefs[key] = t.checked ? [...prefs[key].filter((id) => id !== t.dataset.fact), t.dataset.fact] : prefs[key].filter((id) => id !== t.dataset.fact);
+    } else if (t.dataset.chapter) {
+      prefs.chapters = Object.fromEntries(FUSION_CHAPTERS.map((c) => [c.id, chapterOn(c.id)]));
+      prefs.chapters[t.dataset.chapter] = t.checked;
+    } else if (t.dataset.mode) {
+      prefs.modes[t.dataset.mode as Mode] = t.checked;
+    } else if (t.dataset.sect) {
+      prefs.sections[t.dataset.sect] = t.checked;
+    } else if (t.name === "units") {
+      prefs.units = t.value as Units;
+    } else if (t.id === "opt-showpass") {
+      prefs.showPass = t.checked;
+    } else if (t.id === "opt-showheader") {
+      prefs.showHeader = t.checked;
+    } else if (t.id === "opt-home") {
+      prefs.home = (t as unknown as HTMLSelectElement).value;
+    } else return;
+    // Re-rendering replaces the inputs; put focus back on the one just changed.
+    const sel = ["fact", "list", "chapter", "mode", "sect"]
+      .filter((k) => t.dataset[k])
+      .map((k) => `[data-${k}="${t.dataset[k]}"]`)
+      .join("");
+    applyPrefs();
+    if (sel) dlg.querySelector<HTMLElement>(sel)?.focus();
+  });
+  let tagTimer = 0;
+  $<HTMLInputElement>("opt-tagline").addEventListener("input", (e) => {
+    prefs.tagline = (e.target as HTMLInputElement).value;
+    clearTimeout(tagTimer);
+    tagTimer = window.setTimeout(rebuild, 300);
+  });
+  $<HTMLInputElement>("fact-search").addEventListener("input", (e) => {
+    factQuery = (e.target as HTMLInputElement).value.trim();
+    renderCustomize();
+  });
+  $<HTMLSelectElement>("opt-sort").addEventListener("change", (e) => {
+    prefs.sort = (e.target as HTMLSelectElement).value as Sort;
+    savePrefs();
+    renderLedger();
+  });
+}

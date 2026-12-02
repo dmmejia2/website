@@ -1,6 +1,6 @@
 import { geoGraticule10, geoOrthographic, geoPath, geoRotation, type GeoPermissibleObjects } from "d3-geo";
 import { angularDeg, greatCircle } from "./geo";
-import { fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
+import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Trip } from "./types";
 
 /* ------------------------------------------------------------------ */
@@ -41,6 +41,8 @@ export interface RenderOptions {
   pace: number;
   /** "route" frames each trip, "follow" zooms in and tracks the vehicle, "wide" never zooms in. */
   camera?: CameraMode;
+  /** Intro line under the year (Version C lets people edit it). */
+  tagline?: string;
   /** Version C hooks (Version A leaves these unset). "none" draws the globe without A's text overlay. */
   hud?: "full" | "none";
   /** Vertical globe center as a fraction of height. */
@@ -291,9 +293,9 @@ export class WrapRenderer {
       colors: ["#FF3D7F", "#6D28D9"],
       ink: "#fff",
       kicker: "You covered",
-      big: `${fmtInt(s.miles)}`,
-      count: { value: s.miles, fmt: fmtInt },
-      sub: "miles",
+      big: `${fmtInt(dist(s.miles))}`,
+      count: { value: dist(s.miles), fmt: fmtInt },
+      sub: unitWords().long,
       sub2:
         s.aroundEarth >= 1
           ? `That's ${s.aroundEarth.toFixed(1)}× around the Earth`
@@ -374,12 +376,12 @@ export class WrapRenderer {
         colors: ["#FF5E3A", "#6B0F3A"],
         ink: "#fff",
         kicker: `Longest ${t.mode === "flight" ? "flight" : "trip"}`,
-        big: fmtInt(t.distanceMi),
-        count: { value: t.distanceMi, fmt: fmtInt },
-        sub: "miles",
+        big: fmtInt(dist(t.distanceMi)),
+        count: { value: dist(t.distanceMi), fmt: fmtInt },
+        sub: unitWords().long,
         sub2: `${t.from.code} → ${t.to.code} · ${fmtDate(t.date, { month: "long", day: "numeric" })} · ${fmtHours(t.durationMin)}`,
         list: s.shortestFlight && s.shortestFlight !== t
-          ? [{ label: `Shortest flight: ${s.shortestFlight.from.code} → ${s.shortestFlight.to.code}`, value: `${fmtInt(s.shortestFlight.distanceMi)} mi` }]
+          ? [{ label: `Shortest flight: ${s.shortestFlight.from.code} → ${s.shortestFlight.to.code}`, value: `${fmtInt(dist(s.shortestFlight.distanceMi))} ${unitWords().short}` }]
           : undefined,
       });
     }
@@ -391,7 +393,7 @@ export class WrapRenderer {
         ink: "#fff",
         kicker: "Busiest month",
         big: MONTHS[s.busiestMonth.month],
-        sub: `${s.busiestMonth.legs} legs · ${fmtInt(s.busiestMonth.miles)} miles`,
+        sub: `${s.busiestMonth.legs} legs · ${fmtInt(dist(s.busiestMonth.miles))} ${unitWords().long}`,
         bars: s.months.map((m, i) => ({ label: MONTHS[i][0], value: m.miles, highlight: i === s.busiestMonth!.month })),
       });
     }
@@ -404,7 +406,7 @@ export class WrapRenderer {
         ink: "#fff",
         kicker: "Farthest from home",
         big: s.farthestFromHome.place.city,
-        sub: `${fmtInt(s.farthestFromHome.miles)} miles from ${s.home.city}`,
+        sub: `${fmtInt(dist(s.farthestFromHome.miles))} ${unitWords().long} from ${s.home.city}`,
         list: [
           { label: "Northernmost", value: ex.north.city },
           { label: "Southernmost", value: ex.south.city },
@@ -434,7 +436,7 @@ export class WrapRenderer {
       if (s.earlyBirds) facts.push({ label: "Departures before 7am", value: `${s.earlyBirds}` });
       if (s.equatorCrossings) facts.push({ label: "Equator crossings", value: `${s.equatorCrossings}` });
       if (s.international) facts.push({ label: "International legs", value: `${s.international}` });
-      if (s.bigDay) facts.push({ label: `Biggest day (${fmtDate(s.bigDay.date)})`, value: `${fmtInt(s.bigDay.miles)} mi` });
+      if (s.bigDay) facts.push({ label: `Biggest day (${fmtDate(s.bigDay.date)})`, value: `${fmtInt(dist(s.bigDay.miles))} ${unitWords().short}` });
       facts.push({ label: "Est. CO₂ footprint", value: `${fmtInt(s.co2Kg / 1000)} t` });
       slides.push({
         id: "facts",
@@ -966,7 +968,7 @@ export class WrapRenderer {
       drawText(ctx, route, pad, top + 160 * s, { size: 72 * s, weight: 900, color: MODE_COLOR[t.mode], maxW: W - pad * 2 });
       const cities = `${t.from.city} to ${t.to.city}`;
       drawText(ctx, cities, pad, top + 214 * s, { size: 34 * s, weight: 500, color: "rgba(255,255,255,0.85)", maxW: W - pad * 2 });
-      const detail = [MODE_LABEL[t.mode], t.number ?? t.carrier, `${fmtInt(t.distanceMi)} mi`].filter(Boolean).join("  ·  ");
+      const detail = [MODE_LABEL[t.mode], t.number ?? t.carrier, `${fmtInt(dist(t.distanceMi))} ${unitWords().short}`].filter(Boolean).join("  ·  ");
       // Chip.
       ctx.font = font(700, 28 * s);
       const cw = Math.min(W - pad * 2, ctx.measureText(detail).width + 40 * s);
@@ -983,7 +985,7 @@ export class WrapRenderer {
     const miles = inOverview ? this.stats.miles : (leg?.milesBefore ?? 0) + (leg ? leg.trip.distanceMi * q : 0);
     const countries = inOverview ? this.finalCountries : legIdx > 0 ? this.legs[legIdx - 1].countriesAfter : 1;
     const cols = [
-      { label: "MILES", value: fmtInt(miles) },
+      { label: unitWords().upper, value: fmtInt(dist(miles)) },
       { label: "LEGS", value: fmtInt(legsDone) },
       { label: "COUNTRIES", value: fmtInt(Math.max(1, countries)) },
     ];
@@ -1043,7 +1045,7 @@ export class WrapRenderer {
     ctx.fillStyle = grad;
     ctx.fillText(big, 0, 0);
     ctx.restore();
-    drawText(ctx, "YEAR IN TRAVEL", cx, cy + 140 * s + (1 - a3) * 30 * s, { size: 64 * s, weight: 800, align: "center", alpha: a3, spacing: 6 * s });
+    drawText(ctx, (this.opts.tagline || "Year in travel").toUpperCase(), cx, cy + 140 * s + (1 - a3) * 30 * s, { size: 64 * s, weight: 800, align: "center", alpha: a3, spacing: 6 * s, maxW: this.W - 120 * s });
 
     // A plane sweeps across.
     const pp = clamp((local - 0.2) / (dur - 0.2));
@@ -1240,7 +1242,7 @@ export class WrapRenderer {
 
     const top = st.topAirports[0] ?? st.places[0];
     const cells = [
-      { k: "Miles", v: fmtInt(st.miles) },
+      { k: unitWords().title, v: fmtInt(dist(st.miles)) },
       { k: "Hours", v: fmtInt(st.minutes / 60) },
       { k: "Legs", v: fmtInt(st.legs) },
       { k: "Countries", v: fmtInt(st.countries.length) },
