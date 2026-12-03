@@ -2010,3 +2010,377 @@ a {
 .c-custom .c-field input {
   margin-top: 2px;
 }
+
+/* ================================================================== */
+/* Phones & touch                                                       */
+/* ================================================================== */
+.c-card-head-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.c-edition-toggle {
+  display: none;
+}
+.c-chapters {
+  position: relative;
+}
+.c-toast {
+  bottom: calc(20px + env(safe-area-inset-bottom));
+}
+
+/* Touch screens: comfortable tap targets, no keyboard hint. */
+@media (pointer: coarse) {
+  .c-chips button,
+  .c-filter button,
+  .c-chapters button,
+  .c-view button,
+  .c-tabs button,
+  .c-tool-group button,
+  .c-pill-check,
+  .c-btn-sm,
+  .c-nav a,
+  .c-nav-btn,
+  .c-bar-links a,
+  .c-modes-pick span {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .c-x,
+  .c-x-sm,
+  .c-stub-del,
+  .c-fact-order button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .c-keys {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* iOS Safari zooms into any field with text under 16px. */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Top bar: brand + compact links on one row, section links on a swipeable row. */
+  .c-bar-inner {
+    padding: 8px 12px;
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+  .c-logo {
+    font-size: 18px;
+  }
+  .c-pill {
+    display: none;
+  }
+  .c-bar-links a:not(:first-child) {
+    display: none;
+  }
+  .c-nav {
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex-wrap: nowrap;
+  }
+  .c-nav::-webkit-scrollbar {
+    display: none;
+  }
+  html {
+    scroll-padding-top: 110px;
+  }
+
+  .c-hero {
+    padding: 24px 12px 32px;
+    gap: 28px;
+  }
+  .c-lede {
+    font-size: 16px;
+  }
+  .c-ticket {
+    padding: 16px 84px 16px 18px;
+  }
+  .c-ticket strong {
+    font-size: 19px;
+  }
+  .c-ticket .stub {
+    width: 70px;
+  }
+  .c-ticket::after {
+    right: 70px;
+  }
+  .c-hero-more {
+    margin-top: 0;
+  }
+
+  .c-studio {
+    padding: 12px;
+    gap: 16px;
+  }
+  /* Preview first, then Export, then settings, then trips. */
+  .c-side {
+    display: flex;
+    flex-direction: column;
+  }
+  .c-card-glow {
+    order: -1;
+  }
+  .c-edition-toggle {
+    display: inline-flex;
+  }
+  .c-edition.is-collapsed .c-edition-body {
+    display: none;
+  }
+  .c-edition.is-collapsed .c-card-head {
+    margin-bottom: 0;
+  }
+
+  /* The phone itself is the frame. */
+  .c-phone,
+  .c-phone.is-square {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    border-radius: 18px;
+  }
+  .c-phone canvas,
+  .c-phone.is-square canvas {
+    border-radius: 18px;
+    box-shadow: 0 0 0 1px var(--line), 0 20px 50px rgba(0, 0, 0, 0.5);
+  }
+  .c-play-big {
+    width: 72px;
+    height: 72px;
+  }
+  .c-transport {
+    width: 100%;
+    margin-top: 12px;
+  }
+  /* Chapters: one swipeable row. */
+  .c-chapters {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    width: 100%;
+    max-width: none;
+    padding-bottom: 4px;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -webkit-mask: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+    mask: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+    padding-inline: 12px;
+  }
+  .c-chapters::-webkit-scrollbar {
+    display: none;
+  }
+  .c-chapters button {
+    flex: none;
+    scroll-snap-align: center;
+  }
+
+  .c-ledger,
+  .c-card,
+  .c-block {
+    padding: 16px;
+    border-radius: 18px;
+  }
+  .c-stubs {
+    max-height: 70vh;
+  }
+  .c-search-row {
+    flex-wrap: wrap;
+  }
+  .c-search-row .c-sort {
+    flex: 1 1 140px;
+  }
+  .c-search-row .c-sort select {
+    width: 100%;
+  }
+
+  /* Recap: denser grids so the page isn't one card per screen. */
+  .c-recap {
+    padding: 28px 12px;
+  }
+  .c-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .c-figures figure {
+    padding: 14px;
+  }
+  .c-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .c-cards .card {
+    padding: 12px;
+  }
+  .c-cards strong {
+    font-size: 18px;
+  }
+  .c-stamps {
+    gap: 12px;
+    justify-content: center;
+  }
+  .c-stamps span {
+    min-width: 96px;
+    min-height: 96px;
+    font-size: 14px;
+  }
+  .c-receipt {
+    padding: 18px 16px 30px;
+  }
+  .c-receipt h3 {
+    text-align: left;
+    padding-right: 90px;
+  }
+  .c-board td,
+  .c-board th {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .c-board td:first-child span {
+    width: 20px;
+  }
+
+  /* Dialogs become full-screen sheets with the action always in reach. */
+  .c-dialog,
+  .c-custom {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+    border: none;
+  }
+  .c-dialog form,
+  .c-custom-inner {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 0 16px;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .c-dialog-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--panel);
+    padding: 14px 0 10px;
+    padding-top: max(14px, env(safe-area-inset-top));
+  }
+  .c-dialog-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    margin-top: auto;
+    background: var(--panel);
+    padding: 12px 0;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .c-dialog-foot .c-btn-primary {
+    flex: 1 1 auto;
+  }
+  .c-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .c-tabs button {
+    flex: none;
+  }
+  /* From / To stack so airport codes are readable. */
+  .c-od {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 12px;
+  }
+  .c-od-arrow {
+    padding: 0;
+    transform: rotate(90deg);
+    justify-self: center;
+    line-height: 1;
+  }
+  .c-od input {
+    font-size: 24px !important;
+  }
+  .c-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* Customize: one scroll area, rows that wrap. */
+  .c-fact-list,
+  .c-fact-order {
+    max-height: none;
+    overflow: visible;
+  }
+  .c-fact-group h4 {
+    top: 56px;
+  }
+  .c-fact-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding: 8px 4px;
+  }
+  .c-fact-row .lbl small {
+    white-space: normal;
+  }
+  .c-pill-check {
+    padding: 4px 8px;
+  }
+  .c-fact-search {
+    width: 100%;
+  }
+  .c-fact-search input {
+    width: 100%;
+  }
+  .c-checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 400px) {
+  .c-fact-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .c-fact-row .lbl {
+    grid-column: 1 / -1;
+  }
+}
+@media (pointer: coarse) {
+  .c-toast-x {
+    min-width: 40px;
+    min-height: 40px;
+    top: 2px;
+    right: 2px;
+  }
+  .c-receipt-edit {
+    min-height: 34px;
+    top: 12px;
+    right: 12px;
+  }
+  .c-logo {
+    padding: 6px 0;
+  }
+}
+.c-tiles {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+@media (max-width: 380px) {
+  .c-tiles div {
+    padding: 4px 5px;
+  }
+  .c-tiles b {
+    font-size: 17px;
+  }
+}
+@media (max-width: 760px) {
+  .c-search-row .c-search {
+    flex: 1 1 100%;
+  }
+}

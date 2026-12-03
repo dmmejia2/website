@@ -1205,3 +1205,163 @@ a {
   font-size: 13px;
   color: var(--muted);
 }
+
+/* ---------------- Phones & touch ---------------- */
+@media (pointer: coarse) {
+  .jb-seg button,
+  .jb-filter button,
+  .jb-chapters button,
+  .jb-modes span,
+  .jb-btn-line,
+  .jb-btn-quiet {
+    min-height: 40px;
+  }
+  .jb-stub-del,
+  .jb-x {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+@media (max-width: 760px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  .jb-top {
+    padding: 12px;
+  }
+  .jb-cover {
+    padding: 24px 12px 40px;
+    gap: 28px;
+  }
+  .jb-lede {
+    font-size: 16px;
+  }
+  .jb-ticket {
+    padding: 16px 84px 16px 18px;
+  }
+  .jb-ticket strong {
+    font-size: 20px;
+  }
+  .jb-work {
+    padding: 12px;
+    gap: 16px;
+  }
+  .jb-ledger,
+  .jb-card {
+    padding: 14px;
+  }
+  /* The phone itself is the frame. */
+  .jb-phone,
+  .jb-phone.is-square {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .jb-phone canvas,
+  .jb-phone.is-square canvas {
+    border-radius: 16px;
+    box-shadow: 0 0 0 1px var(--line), 0 16px 40px rgba(80, 60, 20, 0.2);
+  }
+  .jb-transport {
+    width: 100%;
+  }
+  .jb-chapters {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    width: 100%;
+    max-width: none;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+  .jb-chapters button {
+    flex: none;
+  }
+  .jb-recap {
+    padding: 28px 12px;
+  }
+  .jb-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .jb-figures figure {
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  /* Dialog: full-screen sheet, From/To stacked. */
+  .jb-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+  .jb-dialog form {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    padding-top: max(16px, env(safe-area-inset-top));
+  }
+  .jb-dialog-foot {
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+    background: var(--card);
+    padding: 12px 0;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .jb-od {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .jb-od-arrow {
+    padding: 0;
+    justify-self: center;
+    transform: rotate(90deg);
+    line-height: 1;
+  }
+  .jb-od input {
+    font-size: 26px !important;
+  }
+  .jb-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .jb-toast {
+    bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 1000px) {
+  .jb-recap-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.jb-board-wrap {
+  min-width: 0;
+  overflow-x: auto;
+}
+@media (pointer: coarse) {
+  .jb-top-links a {
+    padding: 10px 2px;
+  }
+  .jb-toast-x {
+    min-width: 40px;
+    min-height: 40px;
+    top: 2px;
+    right: 2px;
+  }
+}
+.jb-cal {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+@media (max-width: 380px) {
+  .jb-cal div {
+    padding: 4px 5px;
+  }
+  .jb-cal b {
+    font-size: 18px;
+  }
+}

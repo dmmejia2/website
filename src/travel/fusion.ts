@@ -153,6 +153,21 @@ let playhead = 0;
 let lastTick = 0;
 let exportAbort: AbortController | null = null;
 let touched = false;
+let lastChapter = -1;
+const isMobile = () => window.matchMedia("(max-width: 760px)").matches;
+
+/** Edition settings fold away on phones so the preview and Download stay close together. */
+function wireEditionToggle() {
+  const card = $("edition");
+  const btn = $<HTMLButtonElement>("edition-toggle");
+  const set = (open: boolean) => {
+    card.classList.toggle("is-collapsed", !open);
+    btn.setAttribute("aria-expanded", String(open));
+    btn.textContent = open ? "Hide settings" : "Show settings";
+  };
+  set(!isMobile());
+  btn.addEventListener("click", () => set(card.classList.contains("is-collapsed")));
+}
 
 /* ---------------- Storage (opt-in) ---------------- */
 
@@ -607,8 +622,10 @@ function sizeCanvas() {
   const phone = $("phone");
   const c = $<HTMLCanvasElement>("preview");
   const aspect = renderer.W / renderer.H;
-  const maxH = Math.min(window.innerHeight * 0.74, 820);
-  const maxW = Math.min(phone.parentElement!.clientWidth - 24, 470);
+  // On phones the preview drops its frame and uses the full column width.
+  const mobile = isMobile();
+  const maxH = Math.min(window.innerHeight * (mobile ? 0.7 : 0.74), 820);
+  const maxW = mobile ? phone.parentElement!.clientWidth : Math.min(phone.parentElement!.clientWidth - 24, 470);
   let h = maxH;
   let w = h * aspect;
   if (w > maxW) {
@@ -639,9 +656,15 @@ function draw() {
   renderer.chapters.forEach((ch, i) => {
     if (playhead >= ch.start) cur = i;
   });
-  $("chapters")
-    .querySelectorAll("button")
-    .forEach((b, i) => b.classList.toggle("is-current", i === cur));
+  const box = $("chapters");
+  const buttons = box.querySelectorAll<HTMLButtonElement>("button");
+  buttons.forEach((b, i) => b.classList.toggle("is-current", i === cur));
+  // On phones the chapters are one swipeable row: keep the current one in view.
+  if (cur !== lastChapter && box.scrollWidth > box.clientWidth + 4 && buttons[cur]) {
+    const b = buttons[cur];
+    box.scrollTo({ left: b.offsetLeft - box.clientWidth / 2 + b.offsetWidth / 2, behavior: playing ? "smooth" : "auto" });
+  }
+  lastChapter = cur;
 }
 
 function renderChapters() {
@@ -898,6 +921,7 @@ async function init() {
   wireControls();
   wireDialog();
   wireCustomize();
+  wireEditionToggle();
   syncEditionControls();
   void loadPlaces().catch((e) => toast(esc((e as Error).message), "error", true));
   const fonts = Promise.all(

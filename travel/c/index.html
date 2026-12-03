@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="noindex" />
     <meta name="description" content="Travel Wrap-Up: import your flights, buses, trains and road trips and get a year-in-travel recap and an animated globe video." />
     <meta name="theme-color" content="#060a1c" />
@@ -162,8 +162,15 @@
       </section>
 
       <aside class="c-side">
-        <div class="c-card">
-          <div class="c-card-head"><h3>Edition</h3><button type="button" class="c-btn c-btn-ghost c-btn-sm" data-customize="video">Customize…</button></div>
+        <div class="c-card c-edition" id="edition">
+          <div class="c-card-head">
+            <h3>Edition</h3>
+            <div class="c-card-head-actions">
+              <button type="button" class="c-btn c-btn-ghost c-btn-sm" data-customize="video">Customize…</button>
+              <button type="button" class="c-btn c-btn-ghost c-btn-sm c-edition-toggle" id="edition-toggle" aria-expanded="true" aria-controls="edition-body">Hide settings</button>
+            </div>
+          </div>
+          <div class="c-edition-body" id="edition-body">
           <div class="c-field">
             <span>Video style</span>
             <div class="c-chips" id="opt-style" role="radiogroup" aria-label="Video style">
@@ -214,6 +221,7 @@
               <button type="button" data-v="follow">Follow plane</button>
               <button type="button" data-v="wide">No zoom</button>
             </div>
+          </div>
           </div>
         </div>
         <div class="c-card c-card-glow">
