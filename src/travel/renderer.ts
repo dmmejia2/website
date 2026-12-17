@@ -123,31 +123,37 @@ export const FLIGHT_PHASE_LABEL: Record<FlightPhase, string> = {
  * Turn a leg's clock (0–1) into distance traveled.
  * The plane holds at the gate, accelerates through the climb, cruises at a steady speed, then slows onto the arrival.
  */
+/** Smoothstep, then a little more ease so climb and descent feel intentional. */
+const flightEase = (t: number) => {
+  const x = clamp(t);
+  const s = x * x * (3 - 2 * x);
+  return s * s * (3 - 2 * s);
+};
+
 export function flightAlong(clock: number): number {
   const p = clamp(clock);
-  const taxi = 0.1;
-  const climbT = 0.14;
-  const descentT = 0.15;
-  const arrival = 0.08;
+  const taxi = 0.09;
+  const climbT = 0.16;
+  const descentT = 0.16;
+  const arrival = 0.07;
   const cruiseT = 1 - taxi - climbT - descentT - arrival;
   if (p <= taxi) return 0;
   if (p >= 1 - arrival) return 1;
   const u = p - taxi;
-  const climbDist = 0.11;
-  const descentDist = 0.1;
+  const climbDist = 0.12;
+  const descentDist = 0.11;
   const cruiseDist = 1 - climbDist - descentDist;
-  if (u <= climbT) return climbDist * (u / climbT) ** 2;
+  if (u <= climbT) return climbDist * flightEase(u / climbT);
   if (u <= climbT + cruiseT) return climbDist + cruiseDist * ((u - climbT) / cruiseT);
-  const t = (u - climbT - cruiseT) / descentT;
-  return climbDist + cruiseDist + descentDist * (1 - (1 - t) ** 2);
+  return climbDist + cruiseDist + descentDist * flightEase((u - climbT - cruiseT) / descentT);
 }
 
 /** 0 on the ground, 1 in cruise. Climb and descent are the curved parts of the flight. */
 export function flightLift(q: number): number {
-  const edge = 0.15;
+  const edge = 0.18;
   if (q <= 0 || q >= 1) return 0;
-  if (q < edge) return Math.sin((q / edge) * Math.PI * 0.5);
-  if (q > 1 - edge) return Math.sin(((1 - q) / edge) * Math.PI * 0.5);
+  if (q < edge) return flightEase(q / edge);
+  if (q > 1 - edge) return flightEase((1 - q) / edge);
   return 1;
 }
 
@@ -172,29 +178,46 @@ export function drawAirliner(
   y: number,
   heading: number,
   size: number,
-  opts: { color: string; bank?: number; lift?: number; pulse?: number }
+  opts: { color: string; bank?: number; lift?: number; pulse?: number; pitch?: number }
 ) {
   const bank = clamp(opts.bank ?? 0, -0.7, 0.7);
   const lift = clamp(opts.lift ?? 1, 0, 1);
+  const pitch = clamp(opts.pitch ?? 0, -0.35, 0.35);
   const pulse = opts.pulse ?? 0;
-  const blink = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(pulse * 9));
+  const blink = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(pulse * 10.5));
+  const glowPulse = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(pulse * 3.2));
 
   ctx.save();
   ctx.translate(x, y);
+
+  // Soft bloom so the aircraft reads against dark land and ocean.
+  ctx.save();
+  ctx.globalAlpha = 0.18 + lift * 0.22 * glowPulse;
+  const bloom = ctx.createRadialGradient(0, 0, size * 0.08, 0, 0, size * 0.85);
+  bloom.addColorStop(0, opts.color);
+  bloom.addColorStop(0.45, `rgba(124, 240, 255, ${0.35 * lift})`);
+  bloom.addColorStop(1, "rgba(124, 240, 255, 0)");
+  ctx.fillStyle = bloom;
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 0.85, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
   // Soft ground shadow, longer while the plane is up.
   ctx.save();
-  ctx.translate(size * 0.04, size * (0.08 + lift * 0.16));
+  ctx.translate(size * (0.05 + bank * 0.08), size * (0.1 + lift * 0.2));
   ctx.rotate(heading);
-  ctx.scale(1, 0.42);
-  ctx.globalAlpha = 0.18 + lift * 0.16;
+  ctx.scale(1, 0.38);
+  ctx.globalAlpha = 0.1 + lift * 0.12;
   ctx.fillStyle = "#020617";
   ctx.beginPath();
-  ctx.ellipse(0, 0, size * 0.46, size * 0.46, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, size * 0.42, size * 0.42, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
   ctx.rotate(heading);
-  ctx.scale(Math.cos(bank), 1);
+  // Pitch stretches the silhouette a little on climb and descent.
+  ctx.scale(Math.cos(bank), 1 + pitch * 0.22);
   const u = size / 100;
   ctx.scale(u, u);
   ctx.lineJoin = "round";
@@ -203,35 +226,43 @@ export function drawAirliner(
   // Wings first, so the fuselage sits on top.
   ctx.beginPath();
   ctx.moveTo(-8, -8);
-  ctx.lineTo(-50, 18);
-  ctx.quadraticCurveTo(-52, 26, -44, 28);
+  ctx.lineTo(-52, 16);
+  ctx.quadraticCurveTo(-54, 26, -45, 29);
   ctx.lineTo(-8, 12);
   ctx.lineTo(8, 12);
-  ctx.lineTo(44, 28);
-  ctx.quadraticCurveTo(52, 26, 50, 18);
+  ctx.lineTo(45, 29);
+  ctx.quadraticCurveTo(54, 26, 52, 16);
   ctx.lineTo(8, -8);
   ctx.closePath();
-  const wing = ctx.createLinearGradient(0, -10, 0, 30);
+  const wing = ctx.createLinearGradient(0, -12, 0, 32);
   wing.addColorStop(0, "#ffffff");
-  wing.addColorStop(1, "#c5e9f4");
+  wing.addColorStop(0.55, "#dff6fc");
+  wing.addColorStop(1, "#9fd4e6");
   ctx.fillStyle = wing;
   ctx.shadowColor = opts.color;
-  ctx.shadowBlur = 16;
+  ctx.shadowBlur = 22;
   ctx.fill();
   ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(255,255,255,0.55)";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
 
-  // Engines. The core glows on the climb.
-  const boost = lift > 0.15 && lift < 0.98 ? 0.35 + lift * 0.4 : 0.2;
+  // Engines. The core glows harder on the climb.
+  const boost = lift > 0.12 && lift < 0.98 ? 0.4 + lift * 0.55 : 0.18;
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.ellipse(side * 28, 10, 5.5, 12, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#1c3144";
+    ctx.ellipse(side * 29, 11, 6, 13, 0, 0, Math.PI * 2);
+    const nacelle = ctx.createLinearGradient(side * 29 - 6, 0, side * 29 + 6, 0);
+    nacelle.addColorStop(0, "#0f2233");
+    nacelle.addColorStop(0.5, "#2a455c");
+    nacelle.addColorStop(1, "#0f2233");
+    ctx.fillStyle = nacelle;
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(side * 28, 16, 3.2, 4.5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 214, 140, ${boost})`;
+    ctx.ellipse(side * 29, 18, 3.6, 5.2, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 210, 120, ${boost})`;
     ctx.shadowColor = "#ffb15a";
-    ctx.shadowBlur = 10 * boost;
+    ctx.shadowBlur = 14 * boost;
     ctx.fill();
     ctx.shadowBlur = 0;
   }
@@ -239,79 +270,88 @@ export function drawAirliner(
   // Tailplane.
   ctx.beginPath();
   ctx.moveTo(-6, 30);
-  ctx.lineTo(-20, 42);
-  ctx.lineTo(-16, 47);
+  ctx.lineTo(-22, 43);
+  ctx.lineTo(-17, 48);
   ctx.lineTo(-5, 38);
   ctx.lineTo(5, 38);
-  ctx.lineTo(16, 47);
-  ctx.lineTo(20, 42);
+  ctx.lineTo(17, 48);
+  ctx.lineTo(22, 43);
   ctx.lineTo(6, 30);
   ctx.closePath();
-  ctx.fillStyle = "#e7f7fc";
+  ctx.fillStyle = "#eaf8fd";
   ctx.fill();
 
   // Fuselage.
   ctx.beginPath();
-  ctx.moveTo(0, -50);
-  ctx.bezierCurveTo(9, -48, 8.5, -28, 7.4, -6);
-  ctx.lineTo(6.6, 30);
-  ctx.bezierCurveTo(6.2, 42, 3.5, 48, 0, 50);
-  ctx.bezierCurveTo(-3.5, 48, -6.2, 42, -6.6, 30);
-  ctx.lineTo(-7.4, -6);
-  ctx.bezierCurveTo(-8.5, -28, -9, -48, 0, -50);
+  ctx.moveTo(0, -52);
+  ctx.bezierCurveTo(9.5, -50, 9, -28, 7.6, -6);
+  ctx.lineTo(6.7, 30);
+  ctx.bezierCurveTo(6.2, 43, 3.6, 49, 0, 52);
+  ctx.bezierCurveTo(-3.6, 49, -6.2, 43, -6.7, 30);
+  ctx.lineTo(-7.6, -6);
+  ctx.bezierCurveTo(-9, -28, -9.5, -50, 0, -52);
   ctx.closePath();
-  const body = ctx.createLinearGradient(-9, 0, 9, 0);
-  body.addColorStop(0, "#d5f3fb");
-  body.addColorStop(0.42, "#ffffff");
-  body.addColorStop(1, "#8ecbde");
+  const body = ctx.createLinearGradient(-10, 0, 10, 0);
+  body.addColorStop(0, "#c9eef8");
+  body.addColorStop(0.4, "#ffffff");
+  body.addColorStop(1, "#7fc0d6");
   ctx.fillStyle = body;
   ctx.fill();
   ctx.beginPath();
-  ctx.moveTo(0, -36);
-  ctx.lineTo(0, 34);
+  ctx.moveTo(0, -38);
+  ctx.lineTo(0, 36);
   ctx.strokeStyle = opts.color;
-  ctx.globalAlpha = 0.9;
-  ctx.lineWidth = 1.6;
+  ctx.globalAlpha = 0.95;
+  ctx.lineWidth = 1.8;
   ctx.stroke();
   ctx.globalAlpha = 1;
 
   // Cabin windows.
-  ctx.fillStyle = "rgba(18, 40, 64, 0.55)";
-  for (let i = 0; i < 7; i++) {
-    const wy = -28 + i * 7;
-    ctx.fillRect(-2.2, wy, 4.4, 2.2);
+    ctx.fillStyle = "rgba(14, 36, 58, 0.62)";
+  for (let i = 0; i < 8; i++) {
+    const wy = -30 + i * 6.5;
+    ctx.fillRect(-2.3, wy, 4.6, 2.4);
   }
 
-  // Tail fin.
+  // Tail fin with a bright stripe.
   ctx.beginPath();
-  ctx.moveTo(0, 18);
-  ctx.lineTo(7, 40);
-  ctx.lineTo(-1.5, 40);
+  ctx.moveTo(0, 16);
+  ctx.lineTo(8, 42);
+  ctx.lineTo(-1.8, 42);
   ctx.closePath();
   ctx.fillStyle = opts.color;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(1.2, 22);
+  ctx.lineTo(5.5, 38);
+  ctx.lineTo(2.2, 38);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255,255,255,0.55)";
   ctx.fill();
 
   // Nose highlight and nav lights. Left wing red, right wing green, tail strobe.
   ctx.beginPath();
-  ctx.arc(0, -46, 2.4, 0, Math.PI * 2);
+  ctx.arc(0, -48, 2.6, 0, Math.PI * 2);
   ctx.fillStyle = "#ffffff";
+  ctx.shadowColor = "#ffffff";
+  ctx.shadowBlur = 10;
   ctx.fill();
-  ctx.shadowBlur = 8;
+  ctx.shadowBlur = 10;
   ctx.shadowColor = "#ff5d73";
   ctx.fillStyle = "#ff5d73";
   ctx.beginPath();
-  ctx.arc(-48, 20, 2.1, 0, Math.PI * 2);
+  ctx.arc(-50, 20, 2.4, 0, Math.PI * 2);
   ctx.fill();
   ctx.shadowColor = "#3dff9a";
   ctx.fillStyle = "#3dff9a";
   ctx.beginPath();
-  ctx.arc(48, 20, 2.1, 0, Math.PI * 2);
+  ctx.arc(50, 20, 2.4, 0, Math.PI * 2);
   ctx.fill();
   ctx.shadowColor = "#ffffff";
   ctx.globalAlpha = blink;
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
-  ctx.arc(0, 44, 2.3, 0, Math.PI * 2);
+  ctx.arc(0, 46, 2.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -420,6 +460,10 @@ export class WrapRenderer {
   private viewR: number;
   private globeC: [number, number];
   private finalCountries: number;
+  /** Soft heading and bank so the aircraft never snaps between frames. */
+  private pose = { heading: 0, bank: 0, primed: false, legIdx: -1 };
+  private followCam: Cam | null = null;
+  private followLegIdx = -1;
 
   constructor(
     private stats: WrapStats,
@@ -449,11 +493,11 @@ export class WrapRenderer {
 
   private buildLegs() {
     const { trips } = this.stats;
-    const target = { short: 11, standard: 20, long: 34 }[this.opts.length] / this.opts.pace;
-    const weights = trips.map((t) => 0.55 + Math.sqrt(t.distanceMi / 800));
+    const target = { short: 12, standard: 24, long: 40 }[this.opts.length] / this.opts.pace;
+    const weights = trips.map((t) => 0.6 + Math.sqrt(t.distanceMi / 700));
     const sum = weights.reduce((a, b) => a + b, 0) || 1;
     // Cap each leg so a handful of trips doesn't crawl.
-    const maxLeg = 3.4 / this.opts.pace;
+    const maxLeg = 4.2 / this.opts.pace;
     let durs = weights.map((w) => (w / sum) * target);
     if (durs.some((d) => d > maxLeg)) durs = durs.map((d) => Math.min(d, maxLeg));
     let clock = 0.7;
@@ -723,18 +767,26 @@ export class WrapRenderer {
   }
 
   private space(ctx: CanvasRenderingContext2D, time: number) {
-    const g = ctx.createLinearGradient(0, 0, 0, this.H);
-    g.addColorStop(0, "#0A1030");
+    const g = ctx.createLinearGradient(0, 0, this.W * 0.15, this.H);
+    g.addColorStop(0, "#0c1538");
+    g.addColorStop(0.55, "#080e24");
     g.addColorStop(1, BG);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, this.W, this.H);
     ctx.save();
-    ctx.fillStyle = "#fff";
     for (const [i, s] of this.stars.entries()) {
-      ctx.globalAlpha = s.a * (0.65 + 0.35 * Math.sin(time * 2 + i));
+      const twinkle = 0.55 + 0.45 * Math.sin(time * 2.1 + i * 1.7);
+      ctx.globalAlpha = s.a * twinkle;
+      ctx.fillStyle = i % 11 === 0 ? "#c9ecff" : "#ffffff";
       ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.arc(s.x, s.y, s.r * (i % 17 === 0 ? 1.35 : 1), 0, Math.PI * 2);
       ctx.fill();
+      if (i % 23 === 0) {
+        ctx.globalAlpha = s.a * twinkle * 0.35;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r * 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -776,12 +828,13 @@ export class WrapRenderer {
 
     // Atmosphere glow.
     if (R < this.W * 2) {
-      const glow = ctx.createRadialGradient(cx, cy, R * 0.92, cx, cy, R * 1.18);
-      glow.addColorStop(0, "rgba(90,170,255,0.45)");
+      const glow = ctx.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.24);
+      glow.addColorStop(0, "rgba(110,190,255,0.55)");
+      glow.addColorStop(0.55, "rgba(90,170,255,0.18)");
       glow.addColorStop(1, "rgba(90,170,255,0)");
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(cx, cy, R * 1.18, 0, Math.PI * 2);
+      ctx.arc(cx, cy, R * 1.24, 0, Math.PI * 2);
       ctx.fill();
     }
     // Ocean.
@@ -882,31 +935,50 @@ export class WrapRenderer {
 
   /** Recent wake, brighter at the tail so the plane looks like it is moving. */
   private drawContrail(ctx: CanvasRenderingContext2D, cam: Cam, rot: (p: [number, number]) => [number, number], leg: LegAnim, q: number) {
-    const span = Math.min(0.22, 0.05 + 0.055 * this.opts.pace);
+    const span = Math.min(0.28, 0.07 + 0.06 * this.opts.pace);
     const from = Math.max(0, q - span);
     if (q - from < 0.004) return;
     const s = this.W / 1080;
-    const n = 20;
+    const n = 28;
     ctx.save();
     ctx.lineCap = "round";
-    for (let i = 0; i < n; i++) {
-      const f0 = from + ((q - from) * i) / n;
-      const f1 = from + ((q - from) * (i + 1)) / n;
-      const a = this.project(cam, rot, leg.arc(f0), this.liftOf(leg, f0));
-      const b = this.project(cam, rot, leg.arc(f1), this.liftOf(leg, f1));
-      if (!a || !b) continue;
-      const t = (i + 1) / n;
-      ctx.beginPath();
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
-      ctx.strokeStyle = `rgba(226, 250, 255, ${0.05 + t * t * 0.8})`;
-      ctx.lineWidth = (1.5 + t * t * 8) * s;
-      ctx.stroke();
+    ctx.lineJoin = "round";
+    // Soft outer ribbon, then a bright core.
+    for (const layer of [
+      { alpha: 0.22, width: 14, color: "124, 240, 255" },
+      { alpha: 0.85, width: 5.5, color: "236, 252, 255" },
+    ]) {
+      for (let i = 0; i < n; i++) {
+        const f0 = from + ((q - from) * i) / n;
+        const f1 = from + ((q - from) * (i + 1)) / n;
+        const a = this.project(cam, rot, leg.arc(f0), this.liftOf(leg, f0));
+        const b = this.project(cam, rot, leg.arc(f1), this.liftOf(leg, f1));
+        if (!a || !b) continue;
+        const t = (i + 1) / n;
+        const fade = t * t;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.strokeStyle = `rgba(${layer.color}, ${layer.alpha * fade})`;
+        ctx.lineWidth = (1.2 + fade * layer.width) * s;
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
 
-  private drawVehicle(ctx: CanvasRenderingContext2D, cam: Cam, rot: (p: [number, number]) => [number, number], leg: LegAnim, q: number) {
+  private smoothPose(legIdx: number, heading: number, bank: number) {
+    if (!this.pose.primed || this.pose.legIdx !== legIdx) {
+      this.pose = { heading, bank, primed: true, legIdx };
+      return this.pose;
+    }
+    const dh = wrapAngle(heading - this.pose.heading);
+    this.pose.heading = this.pose.heading + dh * 0.28;
+    this.pose.bank = this.pose.bank + (bank - this.pose.bank) * 0.22;
+    return this.pose;
+  }
+
+  private drawVehicle(ctx: CanvasRenderingContext2D, cam: Cam, rot: (p: [number, number]) => [number, number], leg: LegAnim, q: number, legIdx = 0) {
     const here = this.spot(cam, rot, leg, q);
     const p = here.air;
     if (!p) return;
@@ -915,33 +987,37 @@ export class WrapRenderer {
     const s = this.W / 1080;
     if (mode === "flight") {
       const probe = (dq: number) => this.spot(cam, rot, leg, clamp(q + dq)).air;
-      const ahead = probe(0.012);
-      const behind = probe(-0.012);
-      const further = probe(0.045);
-      const heading = ahead && behind ? Math.atan2(ahead[1] - behind[1], ahead[0] - behind[0]) + Math.PI / 2 : 0;
-      let bank = 0;
+      const ahead = probe(0.014);
+      const behind = probe(-0.014);
+      const further = probe(0.05);
+      const rawHeading = ahead && behind ? Math.atan2(ahead[1] - behind[1], ahead[0] - behind[0]) + Math.PI / 2 : this.pose.heading;
+      let rawBank = 0;
       if (ahead && further && q > 0.02 && q < 0.98) {
         const now = Math.atan2(ahead[1] - (behind ? behind[1] : p[1]), ahead[0] - (behind ? behind[0] : p[0]));
         const next = Math.atan2(further[1] - ahead[1], further[0] - ahead[0]);
         const step = Math.hypot(further[0] - ahead[0], further[1] - ahead[1]);
-        if (step > 4 * s) bank = clamp(wrapAngle(next - now) * (2.4 + this.opts.pace * 0.4), -0.62, 0.62);
+        if (step > 3 * s) rawBank = clamp(wrapAngle(next - now) * (2.8 + this.opts.pace * 0.35), -0.58, 0.58);
       }
+      const pose = this.smoothPose(legIdx, rawHeading, rawBank);
       const zoom = Math.exp(cam.logR) / this.viewR;
-      const size = clamp(112 / Math.pow(Math.max(1, zoom), 0.32), 64, 120) * s * (0.88 + here.lift * 0.16);
-      if (here.ground && here.lift > 0.05) {
+      // Closer cameras get a bigger aircraft so Follow plane feels intimate.
+      const size = clamp(90 * Math.pow(Math.max(1, zoom), 0.24), 84, 168) * s * (0.92 + here.lift * 0.16);
+      const pitch = q < 0.18 ? 0.22 * (1 - q / 0.18) : q > 0.86 ? -0.18 * ((q - 0.86) / 0.14) : 0;
+      if (here.ground && here.lift > 0.04) {
         ctx.save();
         ctx.translate(here.ground[0], here.ground[1]);
-        ctx.globalAlpha = 0.22 * here.lift;
+        ctx.globalAlpha = 0.2 * here.lift;
         ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.ellipse(0, 0, 10 * s, 5 * s, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 12 * s, 6 * s, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
-      drawAirliner(ctx, p[0], p[1], heading, size, {
+      drawAirliner(ctx, p[0], p[1], pose.heading, size, {
         color,
-        bank,
+        bank: pose.bank,
         lift: here.lift,
+        pitch,
         pulse: leg.start + q * leg.dur,
       });
       return;
@@ -972,10 +1048,10 @@ export class WrapRenderer {
     const mode = this.opts.camera ?? "route";
     if (mode === "follow") {
       // Close enough to see the aircraft, looking a little ahead of the nose.
-      const half = clamp(leg.ang * 0.22 + 1.5, 2.5, 18);
+      const half = clamp(leg.ang * 0.2 + 1.35, 2.2, 16);
       const R = (this.viewR * 0.92) / Math.sin((half * Math.PI) / 180);
-      const lead = (0.045 + 0.03 * Math.min(this.opts.pace, 2)) * (1 - q);
-      return { center: leg.arc(clamp(q + lead)), logR: Math.log(clamp(R, this.viewR * 1.05, this.viewR * 40)) };
+      const lead = (0.055 + 0.035 * Math.min(this.opts.pace, 2)) * (1 - q);
+      return { center: leg.arc(clamp(q + lead)), logR: Math.log(clamp(R, this.viewR * 1.05, this.viewR * 42)) };
     }
     if (mode === "wide") return { center: leg.arc(q), logR: Math.log(this.viewR * 1.05) };
     return q >= 1 ? leg.camEnd : leg.cam;
@@ -1018,6 +1094,19 @@ export class WrapRenderer {
       const target = this.legTarget(i, q);
       const prev = i === 0 ? this.legTarget(0, 0) : this.legTarget(i - 1, 1);
       cam = p < 0.2 ? flyTo(prev, target, easeInOut(p / 0.2), this.viewR) : target;
+      if (mode === "follow" && p >= 0.2) {
+        if (!this.followCam || this.followLegIdx !== i) {
+          this.followCam = { center: [cam.center[0], cam.center[1]], logR: cam.logR };
+          this.followLegIdx = i;
+        } else {
+          const t = 0.18;
+          this.followCam = {
+            center: greatCircle(this.followCam.center, cam.center)(t),
+            logR: this.followCam.logR + (cam.logR - this.followCam.logR) * t,
+          };
+        }
+        cam = this.followCam;
+      }
     }
     return { cam, leg, q, legIdx: i };
   }
@@ -1110,11 +1199,14 @@ export class WrapRenderer {
     if (leg && local < this.journeyLegTime) {
       const c = MODE_COLOR[leg.trip.mode];
       this.drawArc(ctx, cam, rot, leg, 1, { color: c, width: 2 * s, alpha: 0.18 });
-      if (q > 0) this.drawArc(ctx, cam, rot, leg, q, { color: c, width: 5.5 * s, alpha: 0.95, glow: true });
+      if (q > 0) {
+        this.drawArc(ctx, cam, rot, leg, q, { color: c, width: 9 * s, alpha: 0.28, glow: true });
+        this.drawArc(ctx, cam, rot, leg, q, { color: c, width: 5.2 * s, alpha: 0.98, glow: true });
+      }
       if (leg.trip.mode === "flight" && q > 0 && q < 1) this.drawContrail(ctx, cam, rot, leg, q);
     }
     this.drawPlaces(ctx, cam, rot, legIdx, local < this.journeyLegTime ? leg : undefined, q);
-    if (leg && local < this.journeyLegTime && local >= this.legs[0].start) this.drawVehicle(ctx, cam, rot, leg, q);
+    if (leg && local < this.journeyLegTime && local >= this.legs[0].start) this.drawVehicle(ctx, cam, rot, leg, q, legIdx);
 
     if (this.opts.hud !== "none") this.drawJourneyHud(ctx, local, leg, q, legIdx);
   }

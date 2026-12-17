@@ -749,7 +749,8 @@ export class JournalRenderer {
         if (turn > Math.PI) turn -= Math.PI * 2;
         if (turn < -Math.PI) turn += Math.PI * 2;
         const bank = q > 0.02 && q < 0.98 ? Math.max(-0.55, Math.min(0.55, turn * 2.2)) : 0;
-        drawAirliner(ctx, x, y, ang + Math.PI / 2, 78 * s, { color: J_MODE_COLOR.flight, bank, lift: flightLift(q), pulse: local });
+        const pitch = q < 0.18 ? 0.2 * (1 - q / 0.18) : q > 0.86 ? -0.16 * ((q - 0.86) / 0.14) : 0;
+        drawAirliner(ctx, x, y, ang + Math.PI / 2, 86 * s, { color: J_MODE_COLOR.flight, bank, lift: flightLift(q), pitch, pulse: local });
       } else {
         ctx.beginPath();
         ctx.arc(x, y, 32 * s, 0, Math.PI * 2);
