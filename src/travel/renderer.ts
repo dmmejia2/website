@@ -1001,7 +1001,7 @@ export class WrapRenderer {
       const pose = this.smoothPose(legIdx, rawHeading, rawBank);
       const zoom = Math.exp(cam.logR) / this.viewR;
       // Closer cameras get a bigger aircraft so Follow plane feels intimate.
-      const size = clamp(90 * Math.pow(Math.max(1, zoom), 0.24), 84, 168) * s * (0.92 + here.lift * 0.16);
+      const size = clamp(96 * Math.pow(Math.max(1, zoom), 0.32), 88, 200) * s * (0.92 + here.lift * 0.16);
       const pitch = q < 0.18 ? 0.22 * (1 - q / 0.18) : q > 0.86 ? -0.18 * ((q - 0.86) / 0.14) : 0;
       if (here.ground && here.lift > 0.04) {
         ctx.save();
@@ -1048,10 +1048,10 @@ export class WrapRenderer {
     const mode = this.opts.camera ?? "route";
     if (mode === "follow") {
       // Close enough to see the aircraft, looking a little ahead of the nose.
-      const half = clamp(leg.ang * 0.2 + 1.35, 2.2, 16);
+      const half = clamp(leg.ang * 0.1 + 1.1, 1.8, 9);
       const R = (this.viewR * 0.92) / Math.sin((half * Math.PI) / 180);
-      const lead = (0.055 + 0.035 * Math.min(this.opts.pace, 2)) * (1 - q);
-      return { center: leg.arc(clamp(q + lead)), logR: Math.log(clamp(R, this.viewR * 1.05, this.viewR * 42)) };
+      const lead = (0.06 + 0.04 * Math.min(this.opts.pace, 2)) * (1 - q);
+      return { center: leg.arc(clamp(q + lead)), logR: Math.log(clamp(R, this.viewR * 1.2, this.viewR * 55)) };
     }
     if (mode === "wide") return { center: leg.arc(q), logR: Math.log(this.viewR * 1.05) };
     return q >= 1 ? leg.camEnd : leg.cam;
