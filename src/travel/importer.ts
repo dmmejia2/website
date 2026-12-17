@@ -9,42 +9,94 @@ type Field =
   | "to"
   | "departTime"
   | "arriveTime"
+  | "gateDepart"
+  | "gateArrive"
+  | "schedDepart"
+  | "schedArrive"
+  | "takeoff"
+  | "landing"
   | "carrier"
   | "number"
   | "vehicle"
+  | "tail"
   | "seat"
   | "cabin"
   | "distance"
+  | "trackedMi"
   | "duration"
+  | "airborneMin"
+  | "taxiOutMin"
+  | "taxiInMin"
+  | "depDelayMin"
+  | "arrDelayMin"
+  | "delayCarrierMin"
+  | "delayWeatherMin"
+  | "delayNasMin"
+  | "delaySecurityMin"
+  | "delayLateAircraftMin"
+  | "altitudeFt"
+  | "speedMph"
+  | "awardMiles"
+  | "loyaltyPoints"
+  | "millionMiler"
   | "purpose"
   | "tripName"
   | "notes"
+  | "sourceId"
   | "fromLat"
   | "fromLon"
   | "toLat"
   | "toLon";
 
-/** Header patterns, checked in order against the normalized header text. */
+/**
+ * Header patterns, checked in order against the normalized header text.
+ * Specific columns come first so "Gate dep." is not read as a generic departure
+ * and "Carrier min" is not read as the airline.
+ */
 const HEADER_PATTERNS: [Field, RegExp][] = [
   ["fromLat", /^(from|origin|source|start|departure) (lat|latitude)$/],
   ["fromLon", /^(from|origin|source|start|departure) (lon|lng|long|longitude)$/],
   ["toLat", /^(to|destination|dest|end|arrival) (lat|latitude)$/],
   ["toLon", /^(to|destination|dest|end|arrival) (lon|lng|long|longitude)$/],
-  ["departTime", /^(departure|depart|dep|start|leave|leaves) time\b|^takeoff$/],
-  ["arriveTime", /^(arrival|arrive|arr|end|land|landing) time\b|^landing$/],
+  ["sourceId", /^(id|flight id|leg id|record id)$/],
+  ["gateDepart", /^gate dep/],
+  ["schedDepart", /^sched(uled)? dep/],
+  ["takeoff", /^take ?off$|^wheels off$/],
+  ["gateArrive", /^gate arr/],
+  ["schedArrive", /^sched(uled)? arr/],
+  ["landing", /^landing$|^touch ?down$/],
+  ["departTime", /^(departure|depart|dep|start|leave|leaves) time\b/],
+  ["arriveTime", /^(arrival|arrive|arr|end) time\b/],
+  ["airborneMin", /^airborne\b|^wheels up\b/],
+  ["taxiOutMin", /^taxi out\b/],
+  ["taxiInMin", /^taxi in\b/],
+  ["depDelayMin", /^(dep|departure|depart) delay\b/],
+  ["arrDelayMin", /^(arr|arrival|arrive) delay\b/],
+  ["delayCarrierMin", /^carrier (delay|min)\b/],
+  ["delayWeatherMin", /^weather (delay|min)\b/],
+  ["delayNasMin", /^(nas|airspace|atc) (delay|min)\b/],
+  ["delaySecurityMin", /^security (delay|min)\b/],
+  ["delayLateAircraftMin", /^late aircraft\b/],
+  ["trackedMi", /^tracked\b|^actual miles\b/],
+  ["altitudeFt", /^(filed )?altitude\b/],
+  ["speedMph", /^(filed |cruise )?speed\b/],
+  ["awardMiles", /^award miles\b|^redeemable miles\b/],
+  ["loyaltyPoints", /^loyalty points\b|^loyalty\b|^lp$/],
+  ["millionMiler", /^million miler\b/],
   ["date", /^(travel |trip |flight |departure )?date|^day$|^when$/],
   ["mode", /^(mode|type|travel mode|transport|transportation|travel type)/],
   ["from", /^(from|origin|source|depart|departure|start|leaving)\b/],
   ["to", /^(to|destination|dest|arrival|arrive|end|going)\b/],
-  ["carrier", /^(carrier|airline|company|operator)/],
+  ["carrier", /^(carrier|airline|company|operator)(?! (delay|min|cause))/],
   ["number", /^(flight|route|train|bus)( number| no| num| route|$)|number$/],
-  ["vehicle", /^(aircraft|plane|vehicle|equipment|tail)/],
+  ["tail", /^(tail|registration|reg number|n number)\b/],
+  ["vehicle", /^(aircraft|plane|vehicle|equipment)\b/],
   ["seat", /^seat/],
   ["cabin", /^(class|cabin|fare)/],
-  ["distance", /^(distance|miles|mileage|km|kilometers)/],
-  ["duration", /^(duration|time in transit|elapsed|travel time|hours|flight time)/],
+  ["distance", /^(distance|miles|mileage|km|kilometers|great circle)\b/],
+  ["duration", /^(duration|time in transit|elapsed|travel time|hours|flight time|gate to gate|block time)\b/],
   ["purpose", /^(purpose|reason|why|business|category)/],
-  ["tripName", /^(trip name|trip|journey|event)/],
+  ["tripName", /^(trip name|trip|journey|event|attachment)\b/],
   ["notes", /^(notes?|comments?|memo|description)/],
 ];
 
@@ -59,6 +111,7 @@ const normHeader = (h: string) =>
 const kmColumns = new Set<number>();
 
 export function mapHeaders(headers: string[]): Map<number, Field> {
+  kmColumns.clear();
   const map = new Map<number, Field>();
   const used = new Set<Field>();
   headers.forEach((h, i) => {
@@ -143,6 +196,27 @@ export function parseTime(v: unknown): string | undefined {
   return `${pad(h)}:${pad(min)}`;
 }
 
+/**
+ * Whole minutes, including zero and negative (early). Excel time fractions under a day
+ * are converted; larger numbers are already minutes.
+ */
+export function parseMinutes(v: unknown): number | undefined {
+  if (v instanceof Date && !Number.isNaN(v.getTime())) {
+    const base = Date.UTC(1899, 11, 30);
+    return Math.round((v.getTime() - base) / 60000);
+  }
+  if (typeof v === "number" && Number.isFinite(v)) {
+    if (v > 0 && v < 1) return Math.round(v * 1440);
+    return Math.round(v);
+  }
+  const s = String(v ?? "").trim().toLowerCase();
+  if (!s) return undefined;
+  const hm = s.match(/^(-?)(\d+):(\d{2})$/);
+  if (hm) return (hm[1] === "-" ? -1 : 1) * (+hm[2] * 60 + +hm[3]);
+  const n = Number(s.replace(/[^0-9.\-]/g, ""));
+  return Number.isFinite(n) ? Math.round(n) : undefined;
+}
+
 /** Returns minutes. Accepts "2:35", "155", "2h 35m", "2.5h", or an Excel time value. */
 export function parseDuration(v: unknown): number | undefined {
   if (v instanceof Date && !Number.isNaN(v.getTime())) {
@@ -217,14 +291,37 @@ export interface TripInput {
   to: unknown;
   departTime?: unknown;
   arriveTime?: unknown;
+  gateDepart?: unknown;
+  gateArrive?: unknown;
+  schedDepart?: unknown;
+  schedArrive?: unknown;
+  takeoff?: unknown;
+  landing?: unknown;
   carrier?: unknown;
   number?: unknown;
   vehicle?: unknown;
+  tail?: unknown;
   seat?: unknown;
   cabin?: unknown;
   distance?: unknown;
   distanceKm?: boolean;
+  trackedMi?: unknown;
   duration?: unknown;
+  airborneMin?: unknown;
+  taxiOutMin?: unknown;
+  taxiInMin?: unknown;
+  depDelayMin?: unknown;
+  arrDelayMin?: unknown;
+  delayCarrierMin?: unknown;
+  delayWeatherMin?: unknown;
+  delayNasMin?: unknown;
+  delaySecurityMin?: unknown;
+  delayLateAircraftMin?: unknown;
+  altitudeFt?: unknown;
+  speedMph?: unknown;
+  awardMiles?: unknown;
+  loyaltyPoints?: unknown;
+  millionMiler?: unknown;
   purpose?: unknown;
   tripName?: unknown;
   notes?: unknown;
@@ -232,6 +329,55 @@ export interface TripInput {
   fromLon?: unknown;
   toLat?: unknown;
   toLon?: unknown;
+}
+
+/** Two-letter airline codes expanded when a sheet stores the code instead of the name. */
+const AIRLINE_NAMES: Record<string, string> = {
+  AA: "American Airlines",
+  WN: "Southwest",
+  DL: "Delta",
+  UA: "United",
+  AS: "Alaska Airlines",
+  B6: "JetBlue",
+  NK: "Spirit",
+  F9: "Frontier",
+  G4: "Allegiant",
+  HA: "Hawaiian",
+  SY: "Sun Country",
+  BA: "British Airways",
+  IB: "Iberia",
+  LA: "LATAM",
+  AR: "Aerolineas Argentinas",
+  AM: "Aeromexico",
+  AF: "Air France",
+  LH: "Lufthansa",
+  KL: "KLM",
+  EK: "Emirates",
+  QR: "Qatar Airways",
+  TK: "Turkish Airlines",
+  AC: "Air Canada",
+  WS: "WestJet",
+  Y4: "Volaris",
+  AV: "Avianca",
+  VY: "Vueling",
+};
+
+function tidyCarrier(carrier?: string): string | undefined {
+  if (!carrier) return undefined;
+  const code = carrier.trim().toUpperCase();
+  return AIRLINE_NAMES[code] ?? carrier;
+}
+
+/** "WN3121" beside carrier WN becomes "3121". Full names like "American Airlines" are left alone. */
+function tidyNumber(carrier: string | undefined, number: string | undefined): string | undefined {
+  if (!carrier || !number) return number;
+  const code = carrier.replace(/\s+/g, "").toUpperCase();
+  if (code.length < 2 || code.length > 3) return number;
+  const compact = number.replace(/\s+/g, "").toUpperCase();
+  if (!compact.startsWith(code) || compact.length === code.length) return number;
+  const at = number.toUpperCase().indexOf(code);
+  const rest = number.slice(at + code.length).replace(/^[\s-]+/, "");
+  return rest || number;
 }
 
 /** Build a Trip from loosely typed input. Throws an Error with a readable message on failure. */
@@ -254,8 +400,8 @@ export function buildTrip(input: TripInput): Trip {
   if (distanceGiven && input.distanceKm) distanceMi = distanceMi! * 0.621371;
   if (!distanceGiven) distanceMi = estimateDistance(mode, gc);
 
-  const departTime = parseTime(input.departTime);
-  const arriveTime = parseTime(input.arriveTime);
+  const departTime = parseTime(input.gateDepart) ?? parseTime(input.schedDepart) ?? parseTime(input.takeoff) ?? parseTime(input.departTime);
+  const arriveTime = parseTime(input.gateArrive) ?? parseTime(input.schedArrive) ?? parseTime(input.landing) ?? parseTime(input.arriveTime);
   const estimate = estimateDuration(mode, distanceMi!);
   let durationMin = parseDuration(input.duration);
   const durationGiven = durationMin != null;
@@ -265,7 +411,8 @@ export function buildTrip(input: TripInput): Trip {
   durationMin ??= estimate;
 
   const opt = (v: unknown, max = 120) => clip(v, max) || undefined;
-  return {
+  const carrier = tidyCarrier(opt(input.carrier));
+  const trip: Trip = {
     id: newId(),
     mode,
     date,
@@ -275,12 +422,12 @@ export function buildTrip(input: TripInput): Trip {
     to,
     fromRaw: fromRaw || from.code,
     toRaw: toRaw || to.code,
-    carrier: opt(input.carrier),
-    number: opt(input.number),
-    vehicle: opt(input.vehicle),
-    seat: opt(input.seat),
-    cabin: opt(input.cabin),
-    purpose: opt(input.purpose),
+    carrier,
+    number: tidyNumber(opt(input.carrier), opt(input.number)),
+    vehicle: opt(input.vehicle, 80),
+    seat: opt(input.seat, 16),
+    cabin: opt(input.cabin, 40),
+    purpose: opt(input.purpose, 80),
     tripName: opt(input.tripName),
     notes: opt(input.notes, 500),
     distanceMi: Math.round(distanceMi!),
@@ -288,6 +435,95 @@ export function buildTrip(input: TripInput): Trip {
     durationMin,
     durationGiven,
   };
+  applyOps(trip, readOps(input as unknown as Record<string, unknown>));
+  return trip;
+}
+
+const MINUTE_FIELDS = [
+  "airborneMin",
+  "taxiOutMin",
+  "taxiInMin",
+  "depDelayMin",
+  "arrDelayMin",
+  "delayCarrierMin",
+  "delayWeatherMin",
+  "delayNasMin",
+  "delaySecurityMin",
+  "delayLateAircraftMin",
+] as const;
+
+interface Ops {
+  vehicle?: string;
+  tail?: string;
+  tripName?: string;
+  distanceMi?: number;
+  durationMin?: number;
+  trackedMi?: number;
+  altitudeFt?: number;
+  speedMph?: number;
+  awardMiles?: number;
+  loyaltyPoints?: number;
+  millionMiler?: number;
+  airborneMin?: number;
+  taxiOutMin?: number;
+  taxiInMin?: number;
+  depDelayMin?: number;
+  arrDelayMin?: number;
+  delayCarrierMin?: number;
+  delayWeatherMin?: number;
+  delayNasMin?: number;
+  delaySecurityMin?: number;
+  delayLateAircraftMin?: number;
+}
+
+function positive(v: unknown, max: number): number | undefined {
+  const n = num(v);
+  if (n == null || n <= 0 || n > max) return undefined;
+  return Math.round(n);
+}
+
+function readOps(input: Record<string, unknown>): Ops {
+  const opt = (v: unknown, max = 120) => clip(v, max) || undefined;
+  const ops: Ops = {
+    vehicle: opt(input.vehicle, 80),
+    tail: opt(input.tail, 16),
+    tripName: opt(input.tripName),
+    trackedMi: positive(input.trackedMi, 100_000),
+    altitudeFt: positive(input.altitudeFt, 100_000),
+    speedMph: positive(input.speedMph, 2_000),
+    awardMiles: positive(input.awardMiles, 10_000_000),
+    loyaltyPoints: positive(input.loyaltyPoints, 10_000_000),
+    millionMiler: positive(input.millionMiler, 10_000_000),
+  };
+  const distance = num(input.distance);
+  if (distance != null && distance > 0) ops.distanceMi = Math.round(input.distanceKm ? distance * 0.621371 : distance);
+  const duration = parseDuration(input.duration);
+  if (duration != null) ops.durationMin = duration;
+  for (const field of MINUTE_FIELDS) {
+    const n = parseMinutes(input[field]);
+    if (n != null) ops[field] = n;
+  }
+  return ops;
+}
+
+/** Fill blanks. An explicit distance or duration replaces an estimate. */
+function applyOps(trip: Trip, ops: Ops): void {
+  if (ops.vehicle && !trip.vehicle) trip.vehicle = ops.vehicle;
+  if (ops.tail && !trip.tail) trip.tail = ops.tail;
+  if (ops.tripName && !trip.tripName) trip.tripName = ops.tripName;
+  if (ops.distanceMi && !trip.distanceGiven) {
+    trip.distanceMi = ops.distanceMi;
+    trip.distanceGiven = true;
+  }
+  if (ops.durationMin && !trip.durationGiven) {
+    trip.durationMin = ops.durationMin;
+    trip.durationGiven = true;
+  }
+  const nums = ["trackedMi", "altitudeFt", "speedMph", "awardMiles", "loyaltyPoints", "millionMiler", ...MINUTE_FIELDS] as const;
+  for (const key of nums) {
+    const value = ops[key];
+    if (typeof value === "number" && trip[key] == null) trip[key] = value;
+  }
 }
 
 /** Unwrap ExcelJS cell values (rich text, formulas, hyperlinks) into plain values. */
@@ -307,22 +543,25 @@ export interface ImportResult {
   trips: Trip[];
   issues: RowIssue[];
   sheetName?: string;
+  /** Parallel to trips. Used to join aircraft and delay sheets onto the same leg. */
+  keys: string[][];
 }
 
 /** Turns a grid (first row = headers) into trips. */
 export function gridToTrips(grid: unknown[][]): ImportResult {
   const trips: Trip[] = [];
   const issues: RowIssue[] = [];
+  const keys: string[][] = [];
   if (grid.length > MAX_GRID_ROWS) {
     issues.push({ row: 1, message: `This sheet has too many rows (limit ${MAX_GRID_ROWS - 1}). Split it and import the pieces.` });
-    return { trips, issues };
+    return { trips, issues, keys };
   }
   grid = grid.map((row) => (row ?? []).slice(0, MAX_COLS));
   // Find the header row: the first row in the top 10 that maps date, from and to.
   let headerIdx = -1;
   let map = new Map<number, Field>();
   kmColumns.clear();
-  for (let i = 0; i < Math.min(grid.length, 10); i++) {
+  for (let i = 0; i < Math.min(grid.length, 20); i++) {
     const m = mapHeaders((grid[i] ?? []).map((c) => cellText(plain(c))));
     const fields = new Set(m.values());
     if (fields.has("date") && (fields.has("from") || fields.has("fromLat")) && (fields.has("to") || fields.has("toLat"))) {
@@ -336,7 +575,7 @@ export function gridToTrips(grid: unknown[][]): ImportResult {
       row: 1,
       message: "Couldn't find header columns for Date, From and To. Download the template to see the expected layout.",
     });
-    return { trips, issues };
+    return { trips, issues, keys };
   }
   for (let r = headerIdx + 1; r < grid.length; r++) {
     const row = grid[r] ?? [];
@@ -351,11 +590,22 @@ export function gridToTrips(grid: unknown[][]): ImportResult {
     if (!any) continue;
     try {
       trips.push(buildTrip(input as unknown as TripInput));
+      keys.push(joinKeys(input));
     } catch (e) {
       issues.push({ row: r + 1, message: (e as Error).message });
     }
   }
-  return { trips, issues };
+  return { trips, issues, keys };
+}
+
+function joinKeys(input: Record<string, unknown>): string[] {
+  const keys: string[] = [];
+  const id = clip(input.sourceId, 40).toUpperCase();
+  if (id) keys.push(`id:${id}`);
+  const date = parseDate(input.date);
+  const number = clip(input.number, 40).replace(/\s+/g, "").toUpperCase();
+  if (date && number) keys.push(`fn:${date}|${number}`);
+  return keys;
 }
 
 /** Minimal RFC 4180 CSV parser. */
@@ -397,6 +647,11 @@ const MAX_IMPORT_BYTES = 12 * 1024 * 1024;
 const MAX_GRID_ROWS = 5001;
 const MAX_COLS = 64;
 
+interface SheetGrid {
+  name: string;
+  rows: unknown[][];
+}
+
 export async function importFile(file: File): Promise<ImportResult> {
   if (file.size > MAX_IMPORT_BYTES) throw new Error("That file is too large to import (limit 12 MB).");
   const name = file.name.toLowerCase();
@@ -406,22 +661,197 @@ export async function importFile(file: File): Promise<ImportResult> {
   if (name.endsWith(".xls")) {
     throw new Error("Old .xls files aren't supported. In Excel, use File → Save As → .xlsx (or CSV) and try again.");
   }
-  const ExcelJS = (await import("exceljs")).default;
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(await file.arrayBuffer());
-  // Use the first sheet that looks like trip data (skips an "Instructions" sheet).
+  const sheets = await readSheets(await file.arrayBuffer());
+  return importSheets(sheets);
+}
+
+/** First sheet with trips wins. Later sheets fill aircraft, distance, and delay columns matched by id or flight number. */
+function importSheets(sheets: SheetGrid[]): ImportResult {
+  let primary: ImportResult | null = null;
   let best: ImportResult | null = null;
-  for (const ws of wb.worksheets) {
-    const grid: unknown[][] = [];
-    ws.eachRow({ includeEmpty: true }, (row, rowNumber) => {
-      const vals = row.values as unknown[];
-      grid[rowNumber - 1] = vals.slice(1);
-    });
-    for (let i = 0; i < grid.length; i++) grid[i] ??= [];
-    const res = gridToTrips(grid);
-    res.sheetName = ws.name;
-    if (res.trips.length) return res;
-    best ??= res;
+  const extras: unknown[][][] = [];
+  for (const sheet of sheets) {
+    const res = gridToTrips(sheet.rows);
+    if (!primary && res.trips.length) {
+      primary = res;
+      primary.sheetName = sheet.name;
+    } else {
+      extras.push(sheet.rows);
+      best ??= res;
+    }
   }
-  return best ?? { trips: [], issues: [{ row: 1, message: "The workbook has no sheets." }] };
+  if (!primary) return best ?? { trips: [], issues: [{ row: 1, message: "The workbook has no sheets." }], keys: [] };
+  mergeSheets(primary.trips, primary.keys, extras);
+  return primary;
+}
+
+function mergeSheets(trips: Trip[], keys: string[][], grids: unknown[][][]): void {
+  const byKey = new Map<string, Trip>();
+  trips.forEach((trip, i) => {
+    for (const key of keys[i] ?? []) if (!byKey.has(key)) byKey.set(key, trip);
+  });
+  for (const grid of grids) {
+    const found = findHeader(grid);
+    if (!found) continue;
+    const fields = new Set(found.map.values());
+    if (!fields.has("sourceId") && !(fields.has("date") && fields.has("number"))) continue;
+    for (let r = found.idx + 1; r < grid.length; r++) {
+      const input: Record<string, unknown> = {};
+      let any = false;
+      for (const [col, field] of found.map) {
+        const v = plain(grid[r]?.[col]);
+        if (v != null && v !== "") any = true;
+        input[field] = v;
+        if (field === "distance" && kmColumns.has(col)) input.distanceKm = true;
+      }
+      if (!any) continue;
+      const trip = joinKeys(input).map((key) => byKey.get(key)).find((item) => item != null);
+      if (trip) applyOps(trip, readOps(input));
+    }
+  }
+}
+
+function findHeader(grid: unknown[][]): { idx: number; map: Map<number, Field> } | null {
+  const rows = grid.map((row) => (row ?? []).slice(0, MAX_COLS));
+  for (let i = 0; i < Math.min(rows.length, 20); i++) {
+    const map = mapHeaders((rows[i] ?? []).map((c) => cellText(plain(c))));
+    if (map.size >= 3) return { idx: i, map };
+  }
+  return null;
+}
+
+async function readSheets(buf: ArrayBuffer): Promise<SheetGrid[]> {
+  try {
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    return wb.worksheets.map((ws) => {
+      const rows: unknown[][] = [];
+      ws.eachRow({ includeEmpty: true }, (row, rowNumber) => {
+        const vals = row.values as unknown[];
+        rows[rowNumber - 1] = vals.slice(1);
+      });
+      for (let i = 0; i < rows.length; i++) rows[i] ??= [];
+      return { name: ws.name, rows };
+    });
+  } catch {
+    return readSheetsXml(buf);
+  }
+}
+
+function xmlText(value: string): string {
+  return value
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+function tagAttrs(source: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /([A-Za-z0-9_.:-]+)="([^"]*)"/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(source))) {
+    const raw = match[1];
+    const key = raw.includes(":") ? raw.slice(raw.indexOf(":") + 1) : raw;
+    out[key] = xmlText(match[2]);
+  }
+  return out;
+}
+
+function colIndex(letters: string): number {
+  let n = 0;
+  for (const ch of letters.toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+
+function sharedStrings(xml: string): string[] {
+  const out: string[] = [];
+  const re = /<(?:[A-Za-z0-9]+:)?si\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?si>/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(xml))) {
+    const texts = [...match[1].matchAll(/<(?:[A-Za-z0-9]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?t>/g)].map((m) => xmlText(m[1]));
+    out.push(texts.join(""));
+  }
+  return out;
+}
+
+function parseSheetXml(xml: string, shared: string[]): unknown[][] {
+  const rows: unknown[][] = [];
+  const rowRe = /<(?:[A-Za-z0-9]+:)?row\b([^>]*)>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?row>/g;
+  let rowMatch: RegExpExecArray | null;
+  let seq = 0;
+  while ((rowMatch = rowRe.exec(xml))) {
+    const rAttr = /(?:^|\s)r="(\d+)"/.exec(rowMatch[1]);
+    const rIdx = rAttr ? Number(rAttr[1]) - 1 : seq;
+    seq = rIdx + 1;
+    if (rIdx < 0 || rIdx >= MAX_GRID_ROWS) continue;
+    const line: unknown[] = [];
+    const cellRe = /<(?:[A-Za-z0-9]+:)?c\b([^>]*)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?c>)/g;
+    let cellMatch: RegExpExecArray | null;
+    let colSeq = 0;
+    while ((cellMatch = cellRe.exec(rowMatch[2]))) {
+      const attrs = tagAttrs(cellMatch[1]);
+      const ref = /^([A-Za-z]+)/.exec(attrs.r ?? "");
+      const col = ref ? colIndex(ref[1]) : colSeq;
+      colSeq = col + 1;
+      if (col < 0 || col >= MAX_COLS) continue;
+      const type = attrs.t ?? "n";
+      const inner = cellMatch[2] ?? "";
+      let value: unknown;
+      if (type === "inlineStr") {
+        value = xmlText(inner.match(/<(?:[A-Za-z0-9]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?t>/)?.[1] ?? "");
+      } else {
+        const raw = inner.match(/<(?:[A-Za-z0-9]+:)?v\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9]+:)?v>/)?.[1];
+        if (raw == null) continue;
+        const text = xmlText(raw);
+        if (type === "s") value = shared[Number(text)] ?? "";
+        else if (type === "str" || type === "d") value = text;
+        else if (type === "b") value = text === "1";
+        else {
+          const n = Number(text);
+          value = Number.isFinite(n) ? n : text;
+        }
+      }
+      if (value !== undefined && value !== "") line[col] = value;
+    }
+    rows[rIdx] = line;
+  }
+  for (let i = 0; i < rows.length; i++) rows[i] ??= [];
+  return rows;
+}
+
+function zipPath(target: string): string {
+  const clean = target.split("?")[0].replace(/\\/g, "/");
+  if (clean.startsWith("/")) return clean.slice(1);
+  if (clean.startsWith("xl/")) return clean;
+  return `xl/${clean.replace(/^\.\//, "")}`;
+}
+
+/** Reads worksheets ExcelJS cannot open, including prefixed-namespace workbooks and chart sheets. */
+async function readSheetsXml(buf: ArrayBuffer): Promise<SheetGrid[]> {
+  const JSZip = (await import("jszip")).default;
+  const zip = await JSZip.loadAsync(buf);
+  const workbook = await zip.file("xl/workbook.xml")?.async("string");
+  const rels = await zip.file("xl/_rels/workbook.xml.rels")?.async("string");
+  if (!workbook || !rels) throw new Error("That spreadsheet couldn't be read. Save it again as .xlsx, or export a CSV.");
+  const shared = sharedStrings((await zip.file("xl/sharedStrings.xml")?.async("string")) ?? "");
+  const targets = new Map<string, string>();
+  for (const match of rels.matchAll(/<Relationship\b([^>]*)\/?>/g)) {
+    const attrs = tagAttrs(match[1]);
+    if (attrs.Id && attrs.Target) targets.set(attrs.Id, zipPath(attrs.Target));
+  }
+  const sheets: SheetGrid[] = [];
+  for (const match of workbook.matchAll(/<(?:[A-Za-z0-9]+:)?sheet\b([^>]*)\/?>/g)) {
+    const attrs = tagAttrs(match[1]);
+    const path = attrs.id ? targets.get(attrs.id) : undefined;
+    if (!path || !path.includes("worksheets/")) continue;
+    const xml = await zip.file(path)?.async("string");
+    if (!xml) continue;
+    sheets.push({ name: attrs.name || `Sheet ${sheets.length + 1}`, rows: parseSheetXml(xml, shared) });
+  }
+  if (!sheets.length) throw new Error("That spreadsheet couldn't be read. Save it again as .xlsx, or export a CSV.");
+  return sheets;
 }

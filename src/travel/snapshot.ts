@@ -251,11 +251,33 @@ function cleanTrip(v: unknown, index: number): Trip {
   trip.carrier = optText(v.carrier, 120, `${label} carrier`);
   trip.number = optText(v.number, 40, `${label} number`);
   trip.vehicle = optText(v.vehicle, 80, `${label} vehicle`);
+  trip.tail = optText(v.tail, 16, `${label} tail`);
   trip.seat = optText(v.seat, 16, `${label} seat`);
   trip.cabin = optText(v.cabin, 40, `${label} cabin`);
   trip.purpose = optText(v.purpose, 80, `${label} purpose`);
   trip.tripName = optText(v.tripName, 120, `${label} trip name`);
   trip.notes = optText(v.notes, 500, `${label} notes`);
+  const whole = (key: keyof Trip, min: number, max: number, name: string) => {
+    const n = v[key];
+    if (n == null || n === "") return;
+    trip[key] = cleanInt(n, min, max, `${label} ${name}`) as never;
+  };
+  whole("airborneMin", 0, 10_000, "airborne minutes");
+  whole("taxiOutMin", 0, 1_440, "taxi-out minutes");
+  whole("taxiInMin", 0, 1_440, "taxi-in minutes");
+  whole("depDelayMin", -10_080, 10_080, "departure delay");
+  whole("arrDelayMin", -10_080, 10_080, "arrival delay");
+  whole("trackedMi", 0, 100_000, "tracked miles");
+  whole("altitudeFt", 0, 100_000, "altitude");
+  whole("speedMph", 0, 2_000, "speed");
+  whole("awardMiles", 0, 10_000_000, "award miles");
+  whole("loyaltyPoints", 0, 10_000_000, "loyalty points");
+  whole("millionMiler", 0, 10_000_000, "million miler miles");
+  whole("delayCarrierMin", 0, 10_080, "carrier delay");
+  whole("delayWeatherMin", 0, 10_080, "weather delay");
+  whole("delayNasMin", 0, 10_080, "airspace delay");
+  whole("delaySecurityMin", 0, 10_080, "security delay");
+  whole("delayLateAircraftMin", 0, 10_080, "late aircraft delay");
   return trip;
 }
 

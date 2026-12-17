@@ -54,7 +54,7 @@ Prototype pages that turn a spreadsheet of trips into a year-in-travel recap and
 - The picker is `travel/index.html` + `src/travel/hub.css`; thumbnails live in `public/travel/thumbs/` (1200×750 screenshots of each version with sample data).
 - Folder URLs without a trailing slash (`/travel`, `/travel/c`) and the old `/travel/v2/`, `/travel/v3/` redirect to the right page: via `vercel.json` in production and a small plugin in `vite.config.ts` for `npm run dev`/`preview`. Without it those URLs fell back to the main site, whose router jumped to `#home`.
 - All pages are Vite inputs in `vite.config.ts`; shared code is in `src/travel/`.
-- Import `.xlsx`, `.csv`, or a **session file** (`.json`). Only **Date**, **From** and **To** are required on a spreadsheet. Download the template from the page.
+- Import `.xlsx`, `.csv`, or a **session file** (`.json`). Only **Date**, **From** and **To** are required on a spreadsheet. Download the template from the page. Optional columns are picked up when the headers match: gate and scheduled times, airborne and taxi minutes, delays and their causes, aircraft type, registration, tracked miles, filed altitude and speed, award miles, and loyalty totals. A workbook can keep those on later sheets; rows are joined by an ID column or by date plus flight number. Gate time is preferred over takeoff, and a gate-to-gate duration is kept as the time in transit.
 - From/To accept IATA (`ELP`), ICAO (`KELP`), cities (`Cusco, Peru`, `Santa Fe, NM`) or explicit lat/lon columns.
 - Modes: flight, bus, car, train, boat, other.
 - Video renders on a canvas and encodes to H.264 MP4 with WebCodecs (`mediabunny`), with a real-time MediaRecorder fallback.

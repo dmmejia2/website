@@ -31,6 +31,8 @@ const trip = (id: string, date: string, from: string, to: string): Trip => ({
   distanceGiven: true,
   durationMin: 95,
   durationGiven: true,
+  arrDelayMin: id === "t1" ? -15 : 0,
+  airborneMin: 90,
 });
 
 const trips = [trip("t1", "2026-05-20", "ELP", "DFW"), trip("t2", "2026-05-21", "DFW", "ELP")];
@@ -108,6 +110,8 @@ const parsed = parseSnapshot(JSON.stringify(file));
 if (parsed.stats.miles !== 1120) throw new Error(`miles changed: ${parsed.stats.miles}`);
 if (parsed.stats.persona.title !== "The Explorer") throw new Error("persona dropped");
 if (parsed.trips[0].notes !== "=HYPERLINK(\"http://evil\")") throw new Error("notes were rewritten");
+if (parsed.trips[0].arrDelayMin !== -15 || parsed.trips[0].airborneMin !== 90) throw new Error("flight details were dropped");
+if (parsed.trips[1].arrDelayMin !== 0) throw new Error("a zero delay was dropped");
 if (parsed.stats.firstTrip?.id !== "t1" || parsed.stats.lastTrip?.id !== "t2") throw new Error("trip refs were not restored");
 if (scoredKey(parsed.scored) !== JSON.stringify(["2026", "", [], ["t1", "t2"]])) throw new Error(`scored key ${scoredKey(parsed.scored)}`);
 const csv = file.spreadsheet;
