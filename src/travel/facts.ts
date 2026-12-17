@@ -165,6 +165,18 @@ export const FACTS: FactDef[] = [
     },
   },
   {
+    id: "extra_miles",
+    label: "Extra miles vs. a straight line",
+    group: "Distance",
+    get: ({ flights }) => {
+      const known = flights.filter((t) => t.trackedMi != null);
+      if (!known.length) return null;
+      const tracked = known.reduce((n, t) => n + (t.trackedMi ?? 0), 0);
+      const straight = known.reduce((n, t) => n + t.distanceMi, 0);
+      return { value: fmtDist(tracked - straight), note: `${fmtDist(tracked)} tracked` };
+    },
+  },
+  {
     id: "unit_total_km",
     label: "Total in the other unit",
     group: "Distance",
@@ -175,6 +187,29 @@ export const FACTS: FactDef[] = [
   { id: "total_time", label: "Time in transit", group: "Time", get: ({ s }) => ({ value: fmtHours(s.minutes), note: `${(s.minutes / 1440).toFixed(1)} days` }) },
   { id: "days_in_transit", label: "Days in transit", group: "Time", get: ({ s }) => ({ value: (s.minutes / 1440).toFixed(1) }) },
   { id: "hours_air", label: "Hours in the air", group: "Time", get: ({ s }) => (s.byMode.flight.legs ? { value: fmtHours(s.byMode.flight.minutes) } : null) },
+  {
+    id: "airborne_time",
+    label: "Airborne time",
+    group: "Time",
+    get: ({ flights }) => {
+      const known = flights.filter((t) => t.airborneMin != null);
+      if (!known.length) return null;
+      const mins = known.reduce((n, t) => n + (t.airborneMin ?? 0), 0);
+      return { value: fmtHours(mins), note: "Wheels up to wheels down" };
+    },
+  },
+  {
+    id: "taxi_time",
+    label: "Taxi time",
+    group: "Time",
+    get: ({ flights }) => {
+      const known = flights.filter((t) => t.taxiOutMin != null || t.taxiInMin != null);
+      if (!known.length) return null;
+      const out = known.reduce((n, t) => n + (t.taxiOutMin ?? 0), 0);
+      const inn = known.reduce((n, t) => n + (t.taxiInMin ?? 0), 0);
+      return { value: fmtHours(out + inn), note: `${fmtHours(out)} out · ${fmtHours(inn)} in` };
+    },
+  },
   { id: "avg_leg_time", label: "Average leg time", group: "Time", get: ({ s }) => (s.legs ? { value: fmtHours(s.minutes / s.legs) } : null) },
   {
     id: "longest_time",
@@ -431,6 +466,82 @@ export const FACTS: FactDef[] = [
     group: "Flying",
     get: ({ trips }) => ({ value: fmtInt(trips.filter((t) => (minutesOf(t.arriveTime) ?? 0) >= 22 * 60).length) }),
   },
+  {
+    id: "on_time",
+    label: "On-time arrivals",
+    group: "Flying",
+    get: ({ flights }) => {
+      const known = flights.filter((t) => t.arrDelayMin != null);
+      if (!known.length) return null;
+      const onTime = known.filter((t) => (t.arrDelayMin ?? 0) < 15).length;
+      return { value: `${onTime} of ${known.length}`, note: `${pct(onTime, known.length)} under 15 min late` };
+    },
+  },
+  {
+    id: "longest_delay",
+    label: "Longest arrival delay",
+    group: "Flying",
+    get: ({ flights }) => {
+      const worst = flights.filter((t) => (t.arrDelayMin ?? 0) > 0).sort((a, b) => (b.arrDelayMin ?? 0) - (a.arrDelayMin ?? 0))[0];
+      return worst ? { value: `${fmtInt(worst.arrDelayMin ?? 0)} min`, note: route(worst) } : null;
+    },
+  },
+  {
+    id: "highest_altitude",
+    label: "Highest filed altitude",
+    group: "Flying",
+    get: ({ flights }) => {
+      const top = flights.filter((t) => t.altitudeFt).sort((a, b) => (b.altitudeFt ?? 0) - (a.altitudeFt ?? 0))[0];
+      return top ? { value: `${fmtInt(top.altitudeFt ?? 0)} ft`, note: `${route(top)}${top.vehicle ? ` · ${top.vehicle}` : ""}` } : null;
+    },
+  },
+  {
+    id: "delay_cause",
+    label: "Biggest delay cause",
+    group: "Flying",
+    get: ({ flights }) => {
+      const causes: [string, number][] = [
+        ["Late aircraft", flights.reduce((n, t) => n + (t.delayLateAircraftMin ?? 0), 0)],
+        ["Airline", flights.reduce((n, t) => n + (t.delayCarrierMin ?? 0), 0)],
+        ["Airspace", flights.reduce((n, t) => n + (t.delayNasMin ?? 0), 0)],
+        ["Weather", flights.reduce((n, t) => n + (t.delayWeatherMin ?? 0), 0)],
+        ["Security", flights.reduce((n, t) => n + (t.delaySecurityMin ?? 0), 0)],
+      ];
+      const known = flights.some((t) => [t.delayCarrierMin, t.delayWeatherMin, t.delayNasMin, t.delaySecurityMin, t.delayLateAircraftMin].some((n) => n != null));
+      const top = causes.sort((a, b) => b[1] - a[1])[0];
+      return known && top[1] > 0 ? { value: top[0], note: fmtHours(top[1]) } : null;
+    },
+  },
+  {
+    id: "award_miles",
+    label: "Award miles",
+    group: "Flying",
+    get: ({ flights }) => {
+      const known = flights.filter((t) => t.awardMiles != null);
+      if (!known.length) return null;
+      return { value: fmtInt(known.reduce((n, t) => n + (t.awardMiles ?? 0), 0)), note: `${known.length} of ${flights.length} flights` };
+    },
+  },
+  {
+    id: "loyalty_points",
+    label: "Loyalty points",
+    group: "Flying",
+    get: ({ flights }) => {
+      const known = flights.filter((t) => t.loyaltyPoints != null);
+      if (!known.length) return null;
+      return { value: fmtInt(known.reduce((n, t) => n + (t.loyaltyPoints ?? 0), 0)) };
+    },
+  },
+  {
+    id: "million_miler",
+    label: "Million miler miles",
+    group: "Flying",
+    get: ({ flights }) => {
+      const known = flights.filter((t) => t.millionMiler != null);
+      if (!known.length) return null;
+      return { value: fmtInt(known.reduce((n, t) => n + (t.millionMiler ?? 0), 0)) };
+    },
+  },
 
   /* On the ground */
   { id: "ground_legs", label: "Ground legs", group: "On the ground", get: ({ ground }) => (ground.length ? { value: fmtInt(ground.length), note: fmtDist(ground.reduce((n, t) => n + t.distanceMi, 0)) } : null) },
@@ -485,6 +596,12 @@ export const DEFAULT_RECEIPT = [
   "northernmost",
   "southernmost",
   "window_aisle",
+  "on_time",
+  "longest_delay",
+  "taxi_time",
+  "highest_altitude",
+  "delay_cause",
+  "award_miles",
   "red_eyes",
   "early_birds",
   "time_zones",
@@ -497,6 +614,10 @@ export const DEFAULT_RECEIPT = [
 export const DEFAULT_CARDS = [
   "total_distance",
   "total_time",
+  "airborne_time",
+  "extra_miles",
+  "on_time",
+  "longest_delay",
   "legs",
   "countries",
   "cities",
@@ -508,6 +629,7 @@ export const DEFAULT_CARDS = [
   "top_month_distance",
   "fav_day",
   "top_airline",
+  "top_aircraft",
   "co2",
   "red_eyes",
   "early_birds",

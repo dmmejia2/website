@@ -22,10 +22,27 @@ export const COLUMNS: Col[] = [
   { header: "Aircraft / Vehicle", key: "vehicle", width: 18, help: "Aircraft type or vehicle.", example: "Boeing 787-9" },
   { header: "Seat", key: "seat", width: 8, help: "Seat assignment.", example: "21A" },
   { header: "Class", key: "cabin", width: 16, help: "Economy, Premium Economy, Business, First…", example: "Premium Economy" },
-  { header: "Distance (mi)", key: "distance", width: 13, help: "Optional. Calculated from the map when blank (roads add ~25%).", example: "" },
-  { header: "Duration (h:mm)", key: "duration", width: 15, help: "Optional. Time in transit, e.g. 9:45 or 585 (minutes). Estimated when blank.", example: "" },
+  { header: "Tail", key: "tail", width: 12, help: "Aircraft registration, when you have it.", example: "N12345" },
+  { header: "Distance (mi)", key: "distance", width: 13, help: "Optional. Straight-line miles. Calculated from the map when blank (roads add ~25%).", example: "" },
+  { header: "Tracked miles", key: "trackedMi", width: 14, help: "Optional. Miles actually flown, when that differs from the straight line.", example: "" },
+  { header: "Duration (h:mm)", key: "duration", width: 15, help: "Optional. Gate-to-gate time, e.g. 9:45 or 585 (minutes). Estimated when blank.", example: "" },
+  { header: "Airborne (min)", key: "airborneMin", width: 14, help: "Optional. Wheels up to wheels down, in minutes.", example: "" },
+  { header: "Taxi-out (min)", key: "taxiOutMin", width: 14, help: "Optional. Minutes from gate to takeoff.", example: "" },
+  { header: "Taxi-in (min)", key: "taxiInMin", width: 13, help: "Optional. Minutes from landing to the gate.", example: "" },
+  { header: "Dep. delay (min)", key: "depDelayMin", width: 16, help: "Optional. Minutes late leaving the gate. Negative means early.", example: "" },
+  { header: "Arr. delay (min)", key: "arrDelayMin", width: 16, help: "Optional. Minutes late at the arrival gate. 15 or more counts as late.", example: "" },
+  { header: "Filed altitude (ft)", key: "altitudeFt", width: 16, help: "Optional.", example: "" },
+  { header: "Filed speed (mph)", key: "speedMph", width: 15, help: "Optional.", example: "" },
+  { header: "Award miles", key: "awardMiles", width: 13, help: "Optional. Redeemable miles credited for the flight.", example: "" },
+  { header: "Loyalty points", key: "loyaltyPoints", width: 14, help: "Optional.", example: "" },
+  { header: "Million miler miles", key: "millionMiler", width: 18, help: "Optional. Miles that count toward million miler status.", example: "" },
+  { header: "Carrier delay (min)", key: "delayCarrierMin", width: 18, help: "Optional. Delay minutes the airline was charged.", example: "" },
+  { header: "Weather delay (min)", key: "delayWeatherMin", width: 18, help: "Optional.", example: "" },
+  { header: "NAS delay (min)", key: "delayNasMin", width: 16, help: "Optional. Airspace and airport delay minutes.", example: "" },
+  { header: "Security delay (min)", key: "delaySecurityMin", width: 18, help: "Optional.", example: "" },
+  { header: "Late aircraft (min)", key: "delayLateAircraftMin", width: 18, help: "Optional. Delay minutes from the inbound aircraft.", example: "" },
   { header: "Purpose", key: "purpose", width: 12, help: "Business, Leisure, Family…", example: "Leisure" },
-  { header: "Trip Name", key: "tripName", width: 20, help: "Groups legs into one trip, e.g. \"Europe summer\".", example: "Europe summer" },
+  { header: "Trip Name", key: "tripName", width: 20, help: "Groups legs into one trip, e.g. \"Europe summer\". A column named Attachment is read the same way.", example: "Europe summer" },
   { header: "Notes", key: "notes", width: 28, help: "Anything worth remembering.", example: "Red-eye over the Atlantic" },
   { header: "From Lat", key: "fromLat", width: 10, help: "Optional. Coordinates for places that aren't airports or cities in the list.", example: "" },
   { header: "From Lon", key: "fromLon", width: 10, help: "Optional.", example: "" },
@@ -35,9 +52,15 @@ export const COLUMNS: Col[] = [
 
 const fmtDuration = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 
+/** Stops a cell that starts with =, +, -, or @ from being treated as a formula in Excel or CSV. */
+export function excelSafe(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 function tripToRow(t: Trip): Record<string, unknown> {
   const isCoord = (raw: string, p: Trip["from"]) => raw === p.name && raw === p.code && !/^[A-Z]{3,4}$/.test(raw);
-  return {
+  const row: Record<string, unknown> = {
     date: t.date,
     mode: MODE_LABEL[t.mode].split(" ")[0],
     from: t.fromRaw,
@@ -47,10 +70,27 @@ function tripToRow(t: Trip): Record<string, unknown> {
     carrier: t.carrier ?? "",
     number: t.number ?? "",
     vehicle: t.vehicle ?? "",
+    tail: t.tail ?? "",
     seat: t.seat ?? "",
     cabin: t.cabin ?? "",
     distance: t.distanceGiven ? t.distanceMi : "",
+    trackedMi: t.trackedMi ?? "",
     duration: t.durationGiven ? fmtDuration(t.durationMin) : "",
+    airborneMin: t.airborneMin ?? "",
+    taxiOutMin: t.taxiOutMin ?? "",
+    taxiInMin: t.taxiInMin ?? "",
+    depDelayMin: t.depDelayMin ?? "",
+    arrDelayMin: t.arrDelayMin ?? "",
+    altitudeFt: t.altitudeFt ?? "",
+    speedMph: t.speedMph ?? "",
+    awardMiles: t.awardMiles ?? "",
+    loyaltyPoints: t.loyaltyPoints ?? "",
+    millionMiler: t.millionMiler ?? "",
+    delayCarrierMin: t.delayCarrierMin ?? "",
+    delayWeatherMin: t.delayWeatherMin ?? "",
+    delayNasMin: t.delayNasMin ?? "",
+    delaySecurityMin: t.delaySecurityMin ?? "",
+    delayLateAircraftMin: t.delayLateAircraftMin ?? "",
     purpose: t.purpose ?? "",
     tripName: t.tripName ?? "",
     notes: t.notes ?? "",
@@ -60,6 +100,23 @@ function tripToRow(t: Trip): Record<string, unknown> {
     toLat: isCoord(t.toRaw, t.to) ? t.to.lat : "",
     toLon: isCoord(t.toRaw, t.to) ? t.to.lon : "",
   };
+  for (const key of Object.keys(row)) row[key] = excelSafe(row[key]);
+  return row;
+}
+
+function csvCell(value: unknown): string {
+  const s = value == null ? "" : String(value);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** CSV of the trip sheet, using the same columns as the Excel template. */
+export function tripsToCsv(trips: Trip[]): string {
+  const header = COLUMNS.map((c) => csvCell(c.header)).join(",");
+  const lines = trips.map((t) => {
+    const row = tripToRow(t);
+    return COLUMNS.map((c) => csvCell(row[c.key])).join(",");
+  });
+  return [header, ...lines].join("\r\n");
 }
 
 function download(buf: ArrayBuffer, filename: string): void {

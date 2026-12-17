@@ -2,10 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="noindex" />
     <meta name="description" content="Import your flights, bus, train and road trips and turn them into a year-in-travel wrap-up with an animated map video." />
     <meta name="theme-color" content="#060a1c" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <title>Travel Wrap-Up</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -36,12 +38,12 @@
         </div>
         <div class="tw-sources">
           <label class="tw-drop" id="drop-zone">
-            <input type="file" id="file-input" accept=".xlsx,.csv,.txt" hidden />
+            <input type="file" id="file-input" accept=".xlsx,.csv,.txt,.json,application/json" hidden />
             <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 16V4m0 0l-4 4m4-4l4 4" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
             </svg>
-            <strong>Import Excel or CSV</strong>
-            <span>Drop a .xlsx or .csv here, or click to choose</span>
+            <strong>Import Excel, CSV, or a session</strong>
+            <span>Drop a .xlsx, .csv, or session .json here, or click to choose</span>
           </label>
           <div class="tw-source-actions">
             <button type="button" class="tw-btn tw-btn-primary" id="btn-sample">Try it with sample data</button>
@@ -121,13 +123,14 @@
           <div class="tw-field">
             <span class="tw-label">Plane speed</span>
             <div class="tw-chips" id="opt-pace" role="radiogroup" aria-label="Plane speed">
-              <button type="button" data-v="0.25">¼×</button>
-              <button type="button" data-v="0.5" aria-pressed="true">½×</button>
-              <button type="button" data-v="0.75">¾×</button>
-              <button type="button" data-v="1">1×</button>
-              <button type="button" data-v="1.5">1½×</button>
-              <button type="button" data-v="2">2×</button>
+              <button type="button" data-v="0.25">Slowest</button>
+              <button type="button" data-v="0.5" aria-pressed="true">Cinema</button>
+              <button type="button" data-v="0.75">Easy</button>
+              <button type="button" data-v="1">Cruise</button>
+              <button type="button" data-v="1.5">Fast</button>
+              <button type="button" data-v="2">Rush</button>
             </div>
+            <p class="tw-hint">Each flight climbs, cruises, then descends. Cinema is the one to watch.</p>
           </div>
           <div class="tw-field">
             <span class="tw-label">Camera</span>
@@ -175,11 +178,12 @@
           <span class="tw-step">3</span>
           <h2 id="step-trips">Trips <span class="tw-count" id="trip-count"></span></h2>
           <div class="tw-head-actions">
+            <button type="button" class="tw-btn tw-btn-primary" id="btn-session">Download session</button>
             <button type="button" class="tw-btn tw-btn-ghost" id="btn-export-trips">Save trips to Excel</button>
             <button type="button" class="tw-btn tw-btn-ghost" id="btn-clear">Clear all</button>
           </div>
         </div>
-        <p class="tw-hint">Nothing is saved on a server yet. Use “Save trips to Excel” to keep what you added, then import it next time.</p>
+        <p class="tw-hint">Nothing is stored in this browser or on the server. Download a session file to keep this recap. Drop that same file here later and the trips, settings, and numbers come back without being recalculated. Excel is there when you want to edit the rows.</p>
         <div class="tw-table-wrap">
           <table class="tw-table">
             <thead>
