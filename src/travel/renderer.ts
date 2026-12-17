@@ -1,4 +1,5 @@
 import { geoGraticule10, geoOrthographic, geoPath, geoRotation, type GeoPermissibleObjects } from "d3-geo";
+import { airlineAccent } from "./airlines";
 import { angularDeg, greatCircle } from "./geo";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Trip } from "./types";
@@ -184,174 +185,191 @@ export function drawAirliner(
   const lift = clamp(opts.lift ?? 1, 0, 1);
   const pitch = clamp(opts.pitch ?? 0, -0.35, 0.35);
   const pulse = opts.pulse ?? 0;
-  const blink = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(pulse * 10.5));
-  const glowPulse = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(pulse * 3.2));
+  const blink = 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(pulse * 8.2));
+  const haze = 0.7 + 0.3 * (0.5 + 0.5 * Math.sin(pulse * 1.8));
 
   ctx.save();
   ctx.translate(x, y);
 
-  // Soft bloom so the aircraft reads against dark land and ocean.
+  // Quiet atmospheric haze — readable against land/ocean without neon bloom.
   ctx.save();
-  ctx.globalAlpha = 0.18 + lift * 0.22 * glowPulse;
-  const bloom = ctx.createRadialGradient(0, 0, size * 0.08, 0, 0, size * 0.85);
-  bloom.addColorStop(0, opts.color);
-  bloom.addColorStop(0.45, `rgba(124, 240, 255, ${0.35 * lift})`);
-  bloom.addColorStop(1, "rgba(124, 240, 255, 0)");
+  ctx.globalAlpha = 0.08 + lift * 0.1 * haze;
+  const bloom = ctx.createRadialGradient(0, 0, size * 0.05, 0, 0, size * 0.7);
+  bloom.addColorStop(0, "rgba(220, 230, 240, 0.55)");
+  bloom.addColorStop(0.5, `${opts.color}33`);
+  bloom.addColorStop(1, "rgba(0,0,0,0)");
   ctx.fillStyle = bloom;
   ctx.beginPath();
-  ctx.arc(0, 0, size * 0.85, 0, Math.PI * 2);
+  ctx.arc(0, 0, size * 0.7, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
   // Soft ground shadow, longer while the plane is up.
   ctx.save();
-  ctx.translate(size * (0.05 + bank * 0.08), size * (0.1 + lift * 0.2));
+  ctx.translate(size * (0.04 + bank * 0.06), size * (0.08 + lift * 0.18));
   ctx.rotate(heading);
-  ctx.scale(1, 0.38);
-  ctx.globalAlpha = 0.1 + lift * 0.12;
+  ctx.scale(1, 0.34);
+  ctx.globalAlpha = 0.08 + lift * 0.1;
   ctx.fillStyle = "#020617";
   ctx.beginPath();
-  ctx.ellipse(0, 0, size * 0.42, size * 0.42, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, size * 0.4, size * 0.4, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
   ctx.rotate(heading);
   // Pitch stretches the silhouette a little on climb and descent.
-  ctx.scale(Math.cos(bank), 1 + pitch * 0.22);
+  ctx.scale(Math.cos(bank), 1 + pitch * 0.18);
   const u = size / 100;
   ctx.scale(u, u);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 
-  // Wings first, so the fuselage sits on top.
+  // Swept wings first, so the fuselage sits on top.
   ctx.beginPath();
-  ctx.moveTo(-8, -8);
-  ctx.lineTo(-52, 16);
-  ctx.quadraticCurveTo(-54, 26, -45, 29);
-  ctx.lineTo(-8, 12);
-  ctx.lineTo(8, 12);
-  ctx.lineTo(45, 29);
-  ctx.quadraticCurveTo(54, 26, 52, 16);
-  ctx.lineTo(8, -8);
+  ctx.moveTo(-7, -10);
+  ctx.lineTo(-48, 14);
+  ctx.quadraticCurveTo(-51, 22, -44, 25);
+  ctx.lineTo(-7, 10);
+  ctx.lineTo(7, 10);
+  ctx.lineTo(44, 25);
+  ctx.quadraticCurveTo(51, 22, 48, 14);
+  ctx.lineTo(7, -10);
   ctx.closePath();
-  const wing = ctx.createLinearGradient(0, -12, 0, 32);
-  wing.addColorStop(0, "#ffffff");
-  wing.addColorStop(0.55, "#dff6fc");
-  wing.addColorStop(1, "#9fd4e6");
+  const wing = ctx.createLinearGradient(0, -14, 0, 28);
+  wing.addColorStop(0, "#e8eef4");
+  wing.addColorStop(0.45, "#c5d0dc");
+  wing.addColorStop(1, "#8a9aab");
   ctx.fillStyle = wing;
-  ctx.shadowColor = opts.color;
-  ctx.shadowBlur = 22;
   ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = "rgba(255,255,255,0.55)";
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = "rgba(255,255,255,0.28)";
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  // Leading-edge highlight.
+  ctx.beginPath();
+  ctx.moveTo(-7, -9);
+  ctx.lineTo(-46, 14);
+  ctx.moveTo(7, -9);
+  ctx.lineTo(46, 14);
+  ctx.strokeStyle = "rgba(255,255,255,0.4)";
+  ctx.lineWidth = 1.1;
   ctx.stroke();
 
-  // Engines. The core glows harder on the climb.
-  const boost = lift > 0.12 && lift < 0.98 ? 0.4 + lift * 0.55 : 0.18;
+  // Engines — cool metallic nacelles with a restrained core glow.
+  const boost = lift > 0.12 && lift < 0.98 ? 0.22 + lift * 0.28 : 0.08;
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.ellipse(side * 29, 11, 6, 13, 0, 0, Math.PI * 2);
-    const nacelle = ctx.createLinearGradient(side * 29 - 6, 0, side * 29 + 6, 0);
-    nacelle.addColorStop(0, "#0f2233");
-    nacelle.addColorStop(0.5, "#2a455c");
-    nacelle.addColorStop(1, "#0f2233");
+    ctx.ellipse(side * 27, 10, 5.2, 12, 0, 0, Math.PI * 2);
+    const nacelle = ctx.createLinearGradient(side * 27 - 5, 0, side * 27 + 5, 0);
+    nacelle.addColorStop(0, "#1a2433");
+    nacelle.addColorStop(0.45, "#3d4e63");
+    nacelle.addColorStop(1, "#151d2a");
     ctx.fillStyle = nacelle;
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(side * 29, 18, 3.6, 5.2, 0, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 210, 120, ${boost})`;
-    ctx.shadowColor = "#ffb15a";
-    ctx.shadowBlur = 14 * boost;
+    ctx.ellipse(side * 27, 17, 2.8, 4.2, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(180, 210, 240, ${boost})`;
+    ctx.shadowColor = "rgba(160, 200, 255, 0.5)";
+    ctx.shadowBlur = 8 * boost;
     ctx.fill();
     ctx.shadowBlur = 0;
   }
 
-  // Tailplane.
+  // Horizontal stabilizer.
   ctx.beginPath();
-  ctx.moveTo(-6, 30);
-  ctx.lineTo(-22, 43);
-  ctx.lineTo(-17, 48);
-  ctx.lineTo(-5, 38);
-  ctx.lineTo(5, 38);
-  ctx.lineTo(17, 48);
-  ctx.lineTo(22, 43);
-  ctx.lineTo(6, 30);
+  ctx.moveTo(-5, 28);
+  ctx.lineTo(-20, 40);
+  ctx.quadraticCurveTo(-21, 44, -16, 45);
+  ctx.lineTo(-4, 36);
+  ctx.lineTo(4, 36);
+  ctx.lineTo(16, 45);
+  ctx.quadraticCurveTo(21, 44, 20, 40);
+  ctx.lineTo(5, 28);
   ctx.closePath();
-  ctx.fillStyle = "#eaf8fd";
+  ctx.fillStyle = "#d2dbe6";
   ctx.fill();
 
-  // Fuselage.
+  // Fuselage — brushed silver with a soft specular edge.
   ctx.beginPath();
-  ctx.moveTo(0, -52);
-  ctx.bezierCurveTo(9.5, -50, 9, -28, 7.6, -6);
-  ctx.lineTo(6.7, 30);
-  ctx.bezierCurveTo(6.2, 43, 3.6, 49, 0, 52);
-  ctx.bezierCurveTo(-3.6, 49, -6.2, 43, -6.7, 30);
-  ctx.lineTo(-7.6, -6);
-  ctx.bezierCurveTo(-9, -28, -9.5, -50, 0, -52);
+  ctx.moveTo(0, -54);
+  ctx.bezierCurveTo(8.2, -52, 8, -30, 6.8, -8);
+  ctx.lineTo(6, 28);
+  ctx.bezierCurveTo(5.6, 42, 3.2, 50, 0, 53);
+  ctx.bezierCurveTo(-3.2, 50, -5.6, 42, -6, 28);
+  ctx.lineTo(-6.8, -8);
+  ctx.bezierCurveTo(-8, -30, -8.2, -52, 0, -54);
   ctx.closePath();
-  const body = ctx.createLinearGradient(-10, 0, 10, 0);
-  body.addColorStop(0, "#c9eef8");
-  body.addColorStop(0.4, "#ffffff");
-  body.addColorStop(1, "#7fc0d6");
+  const body = ctx.createLinearGradient(-9, 0, 9, 0);
+  body.addColorStop(0, "#9aa8b8");
+  body.addColorStop(0.28, "#f2f5f8");
+  body.addColorStop(0.55, "#ffffff");
+  body.addColorStop(0.82, "#d4dde7");
+  body.addColorStop(1, "#7d8c9c");
   ctx.fillStyle = body;
   ctx.fill();
+
+  // Airline / mode accent stripe down the spine.
   ctx.beginPath();
-  ctx.moveTo(0, -38);
-  ctx.lineTo(0, 36);
+  ctx.moveTo(0, -42);
+  ctx.lineTo(0, 34);
   ctx.strokeStyle = opts.color;
-  ctx.globalAlpha = 0.95;
-  ctx.lineWidth = 1.8;
+  ctx.globalAlpha = 0.85;
+  ctx.lineWidth = 1.6;
   ctx.stroke();
   ctx.globalAlpha = 1;
+  // Thin chevron near the nose.
+  ctx.beginPath();
+  ctx.moveTo(-3.2, -28);
+  ctx.lineTo(0, -34);
+  ctx.lineTo(3.2, -28);
+  ctx.strokeStyle = opts.color;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
 
-  // Cabin windows.
-    ctx.fillStyle = "rgba(14, 36, 58, 0.62)";
-  for (let i = 0; i < 8; i++) {
-    const wy = -30 + i * 6.5;
-    ctx.fillRect(-2.3, wy, 4.6, 2.4);
+  // Cabin windows — small, even, no toy glow.
+  ctx.fillStyle = "rgba(18, 28, 42, 0.72)";
+  for (let i = 0; i < 9; i++) {
+    const wy = -26 + i * 5.8;
+    ctx.beginPath();
+    ctx.roundRect(-1.8, wy, 3.6, 2.1, 0.6);
+    ctx.fill();
   }
 
-  // Tail fin with a bright stripe.
+  // Vertical stabilizer with accent livery.
   ctx.beginPath();
-  ctx.moveTo(0, 16);
-  ctx.lineTo(8, 42);
-  ctx.lineTo(-1.8, 42);
+  ctx.moveTo(0, 14);
+  ctx.lineTo(7.5, 44);
+  ctx.lineTo(-1.6, 44);
   ctx.closePath();
   ctx.fillStyle = opts.color;
   ctx.fill();
   ctx.beginPath();
-  ctx.moveTo(1.2, 22);
-  ctx.lineTo(5.5, 38);
-  ctx.lineTo(2.2, 38);
+  ctx.moveTo(1, 20);
+  ctx.lineTo(5.2, 40);
+  ctx.lineTo(2, 40);
   ctx.closePath();
-  ctx.fillStyle = "rgba(255,255,255,0.55)";
+  ctx.fillStyle = "rgba(255,255,255,0.35)";
   ctx.fill();
 
-  // Nose highlight and nav lights. Left wing red, right wing green, tail strobe.
+  // Nose cone highlight.
   ctx.beginPath();
-  ctx.arc(0, -48, 2.6, 0, Math.PI * 2);
-  ctx.fillStyle = "#ffffff";
-  ctx.shadowColor = "#ffffff";
-  ctx.shadowBlur = 10;
+  ctx.arc(0, -50, 2.1, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255,255,255,0.9)";
   ctx.fill();
-  ctx.shadowBlur = 10;
-  ctx.shadowColor = "#ff5d73";
-  ctx.fillStyle = "#ff5d73";
+
+  // Nav lights — small and restrained. Left red, right green, tail strobe.
+  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = "#c45a5a";
   ctx.beginPath();
-  ctx.arc(-50, 20, 2.4, 0, Math.PI * 2);
+  ctx.arc(-47, 18, 1.6, 0, Math.PI * 2);
   ctx.fill();
-  ctx.shadowColor = "#3dff9a";
-  ctx.fillStyle = "#3dff9a";
+  ctx.fillStyle = "#4aad78";
   ctx.beginPath();
-  ctx.arc(50, 20, 2.4, 0, Math.PI * 2);
+  ctx.arc(47, 18, 1.6, 0, Math.PI * 2);
   ctx.fill();
-  ctx.shadowColor = "#ffffff";
-  ctx.globalAlpha = blink;
-  ctx.fillStyle = "#ffffff";
+  ctx.globalAlpha = blink * 0.9;
+  ctx.fillStyle = "#f4f7fb";
   ctx.beginPath();
-  ctx.arc(0, 46, 2.5, 0, Math.PI * 2);
+  ctx.arc(0, 48, 1.7, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -933,20 +951,20 @@ export class WrapRenderer {
     };
   }
 
-  /** Recent wake, brighter at the tail so the plane looks like it is moving. */
+  /** Soft contrail wake — brighter near the aircraft, fading behind. */
   private drawContrail(ctx: CanvasRenderingContext2D, cam: Cam, rot: (p: [number, number]) => [number, number], leg: LegAnim, q: number) {
-    const span = Math.min(0.28, 0.07 + 0.06 * this.opts.pace);
+    const span = Math.min(0.26, 0.06 + 0.05 * this.opts.pace);
     const from = Math.max(0, q - span);
     if (q - from < 0.004) return;
     const s = this.W / 1080;
-    const n = 28;
+    const n = 26;
     ctx.save();
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    // Soft outer ribbon, then a bright core.
+    // Soft silver ribbon with a quieter core — elegant, not neon.
     for (const layer of [
-      { alpha: 0.22, width: 14, color: "124, 240, 255" },
-      { alpha: 0.85, width: 5.5, color: "236, 252, 255" },
+      { alpha: 0.14, width: 11, color: "200, 214, 228" },
+      { alpha: 0.55, width: 3.8, color: "236, 242, 248" },
     ]) {
       for (let i = 0; i < n; i++) {
         const f0 = from + ((q - from) * i) / n;
@@ -960,7 +978,7 @@ export class WrapRenderer {
         ctx.moveTo(a[0], a[1]);
         ctx.lineTo(b[0], b[1]);
         ctx.strokeStyle = `rgba(${layer.color}, ${layer.alpha * fade})`;
-        ctx.lineWidth = (1.2 + fade * layer.width) * s;
+        ctx.lineWidth = (1 + fade * layer.width) * s;
         ctx.stroke();
       }
     }
@@ -983,7 +1001,7 @@ export class WrapRenderer {
     const p = here.air;
     if (!p) return;
     const mode = leg.trip.mode;
-    const color = MODE_COLOR[mode];
+    const color = mode === "flight" ? airlineAccent(leg.trip.carrier, MODE_COLOR.flight) : MODE_COLOR[mode];
     const s = this.W / 1080;
     if (mode === "flight") {
       const probe = (dq: number) => this.spot(cam, rot, leg, clamp(q + dq)).air;
@@ -1006,7 +1024,7 @@ export class WrapRenderer {
       if (here.ground && here.lift > 0.04) {
         ctx.save();
         ctx.translate(here.ground[0], here.ground[1]);
-        ctx.globalAlpha = 0.2 * here.lift;
+        ctx.globalAlpha = 0.16 * here.lift;
         ctx.fillStyle = color;
         ctx.beginPath();
         ctx.ellipse(0, 0, 12 * s, 6 * s, 0, 0, Math.PI * 2);

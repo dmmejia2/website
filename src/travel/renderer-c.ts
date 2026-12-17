@@ -3,6 +3,7 @@
  * set pieces restyled to match: boarding passes per leg, an odometer, passport stamps, a split-flap
  * departure board, a receipt of fast facts and a luggage tag.
  */
+import { airlineAccent, drawAirlineLogo } from "./airlines";
 import { drawAirliner, FLIGHT_PHASE_LABEL, ICONS, MODE_COLOR, phaseFromProgress, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { DEFAULT_RECEIPT, resolveFacts } from "./facts";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, type WrapStats } from "./stats";
@@ -379,14 +380,14 @@ export class FusionRenderer {
     const h = this.passH;
     const y = this.passY;
     const perfX = x + w * 0.74;
-    const accent = MODE_COLOR[t.mode];
+    const accent = t.mode === "flight" ? airlineAccent(t.carrier, MODE_COLOR.flight) : MODE_COLOR[t.mode];
     const compact = !this.tall;
 
     ctx.save();
     ticketPath(ctx, x, y, w, h, perfX, 28 * s, 18 * s);
     ctx.fillStyle = "rgba(12,18,52,0.86)";
     ctx.shadowColor = accent;
-    ctx.shadowBlur = 30 * s;
+    ctx.shadowBlur = 22 * s;
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.strokeStyle = "rgba(124,240,255,0.35)";
@@ -404,8 +405,14 @@ export class FusionRenderer {
     const kind =
       t.mode === "flight" ? "BOARDING PASS" : t.mode === "train" ? "RAIL TICKET" : t.mode === "bus" ? "BUS TICKET" : t.mode === "car" ? "ROAD TRIP" : t.mode === "boat" ? "FERRY TICKET" : "TRAVEL PASS";
     const bt = band * 0.42;
-    drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, NAVY, t.mode === "flight" ? Math.PI / 2 : 0);
-    txt(ctx, kind, x + 44 * s + bt * 1.3, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: NAVY, spacing: 3 * s });
+    const logoSize = band * 0.72;
+    if (t.mode === "flight") {
+      drawAirlineLogo(ctx, t.carrier, x + 22 * s + logoSize / 2, y + band / 2, logoSize);
+      txt(ctx, kind, x + 34 * s + logoSize, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: NAVY, spacing: 3 * s });
+    } else {
+      drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, NAVY, 0);
+      txt(ctx, kind, x + 44 * s + bt * 1.3, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: NAVY, spacing: 3 * s });
+    }
     txt(ctx, (t.carrier ?? MODE_LABEL[t.mode]).toUpperCase(), perfX - 30 * s, y + band / 2 + bt * 0.34, {
       size: bt * 0.85,
       weight: 800,
@@ -1148,25 +1155,38 @@ export class FusionRenderer {
     this.kicker(ctx, "You rode with", cy - 230 * s, t, sty.ink);
     const top = st.carriers[0];
     const pop = easeOutBack(clamp((t - 0.2) / 0.6));
+    const logoR = 56 * s;
+    const nameX = pad + logoR * 2 + 28 * s;
     ctx.save();
-    ctx.translate(pad, cy);
-    ctx.scale(0.85 + 0.15 * pop, 0.85 + 0.15 * pop);
     ctx.globalAlpha = clamp(pop);
-    txt(ctx, top.item, 0, 0, { size: 170 * s, weight: 900, maxW: W - pad * 2 });
+    ctx.translate(pad + logoR, cy - 24 * s);
+    ctx.scale(0.88 + 0.12 * pop, 0.88 + 0.12 * pop);
+    drawAirlineLogo(ctx, top.item, 0, 0, logoR * 2);
     ctx.restore();
-    txt(ctx, `${top.count} times`, pad, cy + 90 * s, { size: 64 * s, weight: 800, alpha: easeOut(clamp((t - 0.45) / 0.5)) });
-    if (st.vehicles[0]) txt(ctx, `Favorite ride: ${st.vehicles[0].item}`, pad, cy + 160 * s, { size: 38 * s, weight: 500, alpha: easeOut(clamp((t - 0.6) / 0.5)), maxW: W - pad * 2 });
-    let y = cy + 260 * s;
+    ctx.save();
+    ctx.translate(nameX, cy - 8 * s);
+    ctx.scale(0.88 + 0.12 * pop, 0.88 + 0.12 * pop);
+    ctx.globalAlpha = clamp(pop);
+    txt(ctx, top.item, 0, 0, { size: 96 * s, weight: 900, maxW: W - nameX - pad });
+    ctx.restore();
+    txt(ctx, `${top.count} times`, nameX, cy + 72 * s, { size: 52 * s, weight: 800, alpha: easeOut(clamp((t - 0.45) / 0.5)) });
+    if (st.vehicles[0]) txt(ctx, `Favorite ride: ${st.vehicles[0].item}`, pad, cy + 150 * s, { size: 36 * s, weight: 500, alpha: easeOut(clamp((t - 0.6) / 0.5)), maxW: W - pad * 2 });
+    let y = cy + 250 * s;
     st.carriers.slice(1, 5).forEach((c, i) => {
       const al = easeOut(clamp((t - 0.8 - i * 0.12) / 0.5));
+      const rowY = y + (1 - al) * 30 * s;
       ctx.save();
       ctx.globalAlpha = al;
-      rrect(ctx, pad, y + (1 - al) * 30 * s, W - pad * 2, 84 * s, 22 * s);
+      rrect(ctx, pad, rowY, W - pad * 2, 84 * s, 22 * s);
       ctx.fillStyle = this.glass(sty.ink);
       ctx.fill();
       ctx.restore();
-      txt(ctx, `${i + 2}. ${c.item}`, pad + 28 * s, y + 54 * s + (1 - al) * 30 * s, { size: 32 * s, weight: 600, alpha: al, maxW: (W - pad * 2) * 0.7 });
-      txt(ctx, `${c.count}`, W - pad - 28 * s, y + 54 * s + (1 - al) * 30 * s, { size: 36 * s, weight: 800, align: "right", alpha: al });
+      ctx.save();
+      ctx.globalAlpha = al;
+      drawAirlineLogo(ctx, c.item, pad + 42 * s, rowY + 42 * s, 52 * s);
+      ctx.restore();
+      txt(ctx, `${i + 2}. ${c.item}`, pad + 80 * s, rowY + 54 * s, { size: 32 * s, weight: 600, alpha: al, maxW: (W - pad * 2) * 0.62 });
+      txt(ctx, `${c.count}`, W - pad - 28 * s, rowY + 54 * s, { size: 36 * s, weight: 800, align: "right", alpha: al });
       y += 100 * s;
     });
     this.footer(ctx, sty.ink, t, d);

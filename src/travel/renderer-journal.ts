@@ -3,6 +3,7 @@
  * passport stamps, a split-flap departure board, a receipt of fast facts and a luggage tag.
  */
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
+import { airlineAccent, drawAirlineLogo } from "./airlines";
 import { drawAirliner, flightAlong, flightLift, ICONS, type CameraMode, type Length, type MapData } from "./renderer";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
@@ -750,7 +751,13 @@ export class JournalRenderer {
         if (turn < -Math.PI) turn += Math.PI * 2;
         const bank = q > 0.02 && q < 0.98 ? Math.max(-0.55, Math.min(0.55, turn * 2.2)) : 0;
         const pitch = q < 0.18 ? 0.2 * (1 - q / 0.18) : q > 0.86 ? -0.16 * ((q - 0.86) / 0.14) : 0;
-        drawAirliner(ctx, x, y, ang + Math.PI / 2, 86 * s, { color: J_MODE_COLOR.flight, bank, lift: flightLift(q), pitch, pulse: local });
+        drawAirliner(ctx, x, y, ang + Math.PI / 2, 86 * s, {
+          color: airlineAccent(leg.trip.carrier, J_MODE_COLOR.flight),
+          bank,
+          lift: flightLift(q),
+          pitch,
+          pulse: local,
+        });
       } else {
         ctx.beginPath();
         ctx.arc(x, y, 32 * s, 0, Math.PI * 2);
@@ -839,7 +846,7 @@ export class JournalRenderer {
     const rise = (1 - easeOut(clamp(legLocal / 0.25))) * 30 * s;
     const y = this.passY + rise;
     const perfX = x + w * 0.74;
-    const accent = J_MODE_COLOR[t.mode];
+    const accent = t.mode === "flight" ? airlineAccent(t.carrier, J_MODE_COLOR.flight) : J_MODE_COLOR[t.mode];
     const compact = !this.tall;
 
     ctx.save();
@@ -861,8 +868,14 @@ export class JournalRenderer {
     const kind =
       t.mode === "flight" ? "BOARDING PASS" : t.mode === "train" ? "RAIL TICKET" : t.mode === "bus" ? "BUS TICKET" : t.mode === "car" ? "ROAD TRIP" : t.mode === "boat" ? "FERRY TICKET" : "TRAVEL PASS";
     const bandText = band * 0.62;
-    drawIcon(ctx, t.mode, x + 30 * s + bandText * 0.5, y + band / 2, bandText * 1.05, CARD, t.mode === "flight" ? Math.PI / 2 : 0);
-    txt(ctx, kind, x + 50 * s + bandText, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
+    const logoSize = band * 0.7;
+    if (t.mode === "flight") {
+      drawAirlineLogo(ctx, t.carrier, x + 22 * s + logoSize / 2, y + band / 2, logoSize);
+      txt(ctx, kind, x + 36 * s + logoSize, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
+    } else {
+      drawIcon(ctx, t.mode, x + 30 * s + bandText * 0.5, y + band / 2, bandText * 1.05, CARD, 0);
+      txt(ctx, kind, x + 50 * s + bandText, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
+    }
     txt(ctx, (t.carrier ?? MODE_LABEL[t.mode]).toUpperCase(), perfX - 30 * s, y + band * 0.66, {
       family: MONO,
       weight: 500,

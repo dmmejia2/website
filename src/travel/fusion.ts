@@ -10,6 +10,7 @@ import { JournalRenderer } from "./renderer-journal";
 import { sampleInputs } from "./sample";
 import { computeStats, dist, fmtDate, fmtDist, fmtHours, fmtInt, MONTHS, setUnits, unitWords, type Units, type WrapStats } from "./stats";
 import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
+import { airlineBadgeHtml } from "./airlines";
 import { MODE_LABEL, MODES, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { COLUMNS, downloadWorkbook } from "./workbook";
 
@@ -644,10 +645,11 @@ function renderLedger() {
         const header = groupByMonth && month !== lastMonth ? `<li class="c-month">${MONTHS[Number(t.date.slice(5, 7)) - 1]} ${t.date.slice(0, 4)}</li>` : "";
         lastMonth = month;
         const meta = [t.carrier, t.number].filter(Boolean).join(" · ") || MODE_LABEL[t.mode];
+        const air = t.mode === "flight" ? airlineBadgeHtml(t.carrier, esc) : "";
         return `${header}<li class="c-stub${excluded(t)}" data-id="${esc(t.id)}" style="--c:${MODE_COLOR[t.mode]}" tabindex="0" title="Jump the preview to this leg">
           <div class="d"><b>${t.date.slice(8, 10)}</b><span>${fmtDate(t.date, { weekday: "short" })}</span></div>
           <div class="r">
-            <div class="codes"><b>${esc(shortCode(t.from))}</b><i aria-hidden="true">→</i><b>${esc(shortCode(t.to))}</b></div>
+            <div class="codes">${air}<b>${esc(shortCode(t.from))}</b><i aria-hidden="true">→</i><b>${esc(shortCode(t.to))}</b></div>
             <div class="meta">${esc(t.from.city)} → ${esc(t.to.city)}</div>
             <div class="meta">${esc(meta)}</div>
           </div>
