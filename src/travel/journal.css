@@ -780,6 +780,14 @@ a {
   background: var(--ink);
   color: var(--card);
 }
+#opt-pace button {
+  font-size: 11px;
+  padding: 8px 3px;
+  line-height: 1.15;
+}
+#opt-pace + .jb-note {
+  margin-top: 8px;
+}
 .jb-progress-bar {
   height: 8px;
   border-radius: 4px;

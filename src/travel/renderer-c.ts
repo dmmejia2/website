@@ -3,7 +3,7 @@
  * set pieces restyled to match: boarding passes per leg, an odometer, passport stamps, a split-flap
  * departure board, a receipt of fast facts and a luggage tag.
  */
-import { ICONS, MODE_COLOR, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
+import { drawAirliner, FLIGHT_PHASE_LABEL, ICONS, MODE_COLOR, phaseFromProgress, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { DEFAULT_RECEIPT, resolveFacts } from "./facts";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
@@ -441,8 +441,18 @@ export class FusionRenderer {
     ctx.save();
     ctx.shadowColor = accent;
     ctx.shadowBlur = 14 * s;
-    drawIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 42 * s, "#fff", t.mode === "flight" ? Math.PI / 2 : 0);
+    if (t.mode === "flight") drawAirliner(ctx, lerp(lx0, lx1, q), ly, Math.PI / 2, 46 * s, { color: accent, lift: q > 0.02 && q < 0.98 ? 1 : 0, pulse: q * 4 });
+    else drawIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 42 * s, "#fff");
     ctx.restore();
+    if (t.mode === "flight") {
+      txt(ctx, FLIGHT_PHASE_LABEL[phaseFromProgress(q)].toUpperCase(), (lx0 + lx1) / 2, ly + 34 * s, {
+        size: 18 * s,
+        weight: 800,
+        align: "center",
+        color: accent,
+        spacing: 1.5 * s,
+      });
+    }
     if (!compact || h > 280 * s) {
       const cy = codeY + h * 0.085;
       txt(ctx, t.from.city, L, cy, { size: h * 0.055, weight: 500, color: "rgba(255,255,255,0.7)", maxW: (R - L) * 0.45 });
