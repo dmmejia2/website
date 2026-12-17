@@ -235,6 +235,12 @@ a {
   box-shadow: 0 16px 40px rgba(27, 35, 64, 0.3);
   font-size: 15px;
 }
+@media (max-width: 760px) {
+  .jb-toast {
+    top: calc(16px + env(safe-area-inset-top));
+    bottom: auto;
+  }
+}
 .jb-toast-warn {
   border-left: 6px solid var(--mustard);
 }
@@ -523,6 +529,12 @@ a {
   padding-top: 12px;
   border-top: 2px dashed var(--line);
   margin-top: 8px;
+}
+.jb-private {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
 }
 
 /* Stage */

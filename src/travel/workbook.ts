@@ -35,9 +35,15 @@ export const COLUMNS: Col[] = [
 
 const fmtDuration = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 
+/** Stops a cell that starts with =, +, -, or @ from being treated as a formula in Excel or CSV. */
+export function excelSafe(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 function tripToRow(t: Trip): Record<string, unknown> {
   const isCoord = (raw: string, p: Trip["from"]) => raw === p.name && raw === p.code && !/^[A-Z]{3,4}$/.test(raw);
-  return {
+  const row: Record<string, unknown> = {
     date: t.date,
     mode: MODE_LABEL[t.mode].split(" ")[0],
     from: t.fromRaw,
@@ -60,6 +66,23 @@ function tripToRow(t: Trip): Record<string, unknown> {
     toLat: isCoord(t.toRaw, t.to) ? t.to.lat : "",
     toLon: isCoord(t.toRaw, t.to) ? t.to.lon : "",
   };
+  for (const key of Object.keys(row)) row[key] = excelSafe(row[key]);
+  return row;
+}
+
+function csvCell(value: unknown): string {
+  const s = value == null ? "" : String(value);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** CSV of the trip sheet, using the same columns as the Excel template. */
+export function tripsToCsv(trips: Trip[]): string {
+  const header = COLUMNS.map((c) => csvCell(c.header)).join(",");
+  const lines = trips.map((t) => {
+    const row = tripToRow(t);
+    return COLUMNS.map((c) => csvCell(row[c.key])).join(",");
+  });
+  return [header, ...lines].join("\r\n");
 }
 
 function download(buf: ArrayBuffer, filename: string): void {

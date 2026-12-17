@@ -6,6 +6,8 @@
     <meta name="robots" content="noindex" />
     <meta name="description" content="Travel Wrap-Up, journal edition: turn your trips into a year-in-travel story and video." />
     <meta name="theme-color" content="#f2eada" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <title>Travel Journal</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -38,10 +40,10 @@
       </div>
       <div class="jb-cover-tickets">
         <label class="jb-ticket jb-ticket-drop" id="drop-zone">
-          <input type="file" id="file-input" accept=".xlsx,.csv,.txt" hidden />
+          <input type="file" id="file-input" accept=".xlsx,.csv,.txt,.json,application/json" hidden />
           <span class="jb-ticket-kind">Import</span>
           <strong>Drop your spreadsheet</strong>
-          <span>.xlsx or .csv · or click to choose</span>
+          <span>.xlsx, .csv, or a session .json</span>
           <span class="jb-ticket-stub" aria-hidden="true">XLSX</span>
         </label>
         <button type="button" class="jb-ticket" id="btn-sample">
@@ -77,11 +79,13 @@
         <div class="jb-filter" id="mode-filter" role="group" aria-label="Filter by mode"></div>
         <ol class="jb-stubs" id="stubs"></ol>
         <div class="jb-ledger-foot">
-          <label class="jb-btn jb-btn-line">Import more<input type="file" id="file-input-2" accept=".xlsx,.csv,.txt" hidden /></label>
+          <label class="jb-btn jb-btn-line">Import more<input type="file" id="file-input-2" accept=".xlsx,.csv,.txt,.json,application/json" hidden /></label>
+          <button type="button" class="jb-btn jb-btn-ink" id="btn-session">Download session</button>
           <button type="button" class="jb-btn jb-btn-line" id="btn-export-trips">Save to Excel</button>
           <button type="button" class="jb-btn jb-btn-line" id="btn-sample-xlsx">Sample .xlsx</button>
           <button type="button" class="jb-btn jb-btn-quiet" id="btn-clear">Clear</button>
         </div>
+        <p class="jb-private">Nothing is saved in this browser or on the server. The session file keeps your trips, settings, and the recap numbers, so dropping it back in later skips the calculation.</p>
       </aside>
 
       <section class="jb-stage" aria-label="Video preview">

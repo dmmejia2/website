@@ -670,15 +670,12 @@ a {
   border-top: 1px dashed var(--line);
   margin-top: 8px;
 }
-.c-keep {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
+.c-private {
+  margin: 12px 0 0;
   font-size: 13px;
+  line-height: 1.45;
   color: var(--muted);
 }
-.c-keep input,
 .c-check input {
   accent-color: var(--accent);
 }
@@ -2028,6 +2025,12 @@ a {
 }
 .c-toast {
   bottom: calc(20px + env(safe-area-inset-bottom));
+}
+@media (max-width: 760px) {
+  .c-toast {
+    top: calc(68px + env(safe-area-inset-top));
+    bottom: auto;
+  }
 }
 
 /* Touch screens: comfortable tap targets, no keyboard hint. */

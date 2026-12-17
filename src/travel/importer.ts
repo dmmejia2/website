@@ -196,7 +196,11 @@ function durationFromTimes(dep: string, arr: string, lonFrom: number, lonTo: num
   return diff > estimate * 0.5 && diff < estimate * 2 + 120 ? diff : undefined;
 }
 
-const cellText = (v: unknown) => (v == null ? "" : String(v).trim());
+const cellText = (v: unknown) => (v == null ? "" : String(v).replace(/[\u0000-\u001F\u007F]/g, "").trim());
+const clip = (v: unknown, max: number) => {
+  const s = cellText(v);
+  return s.length > max ? s.slice(0, max) : s;
+};
 const num = (v: unknown) => {
   if (v == null || v === "") return undefined;
   const n = typeof v === "number" ? v : Number(String(v).replace(/[^0-9.\-]/g, ""));
@@ -235,8 +239,8 @@ export function buildTrip(input: TripInput): Trip {
   const date = parseDate(input.date);
   if (!date) throw new Error(`missing or unreadable date "${cellText(input.date)}"`);
   const mode = parseMode(input.mode);
-  const fromRaw = cellText(input.from);
-  const toRaw = cellText(input.to);
+  const fromRaw = clip(input.from, 180);
+  const toRaw = clip(input.to, 180);
   if (!fromRaw && input.fromLat == null) throw new Error("missing origin (From)");
   if (!toRaw && input.toLat == null) throw new Error("missing destination (To)");
   const from = resolvePlace(fromRaw, num(input.fromLat), num(input.fromLon), mode === "flight");
@@ -260,7 +264,7 @@ export function buildTrip(input: TripInput): Trip {
   }
   durationMin ??= estimate;
 
-  const opt = (v: unknown) => cellText(v) || undefined;
+  const opt = (v: unknown, max = 120) => clip(v, max) || undefined;
   return {
     id: newId(),
     mode,
@@ -278,7 +282,7 @@ export function buildTrip(input: TripInput): Trip {
     cabin: opt(input.cabin),
     purpose: opt(input.purpose),
     tripName: opt(input.tripName),
-    notes: opt(input.notes),
+    notes: opt(input.notes, 500),
     distanceMi: Math.round(distanceMi!),
     distanceGiven,
     durationMin,
@@ -309,6 +313,11 @@ export interface ImportResult {
 export function gridToTrips(grid: unknown[][]): ImportResult {
   const trips: Trip[] = [];
   const issues: RowIssue[] = [];
+  if (grid.length > MAX_GRID_ROWS) {
+    issues.push({ row: 1, message: `This sheet has too many rows (limit ${MAX_GRID_ROWS - 1}). Split it and import the pieces.` });
+    return { trips, issues };
+  }
+  grid = grid.map((row) => (row ?? []).slice(0, MAX_COLS));
   // Find the header row: the first row in the top 10 that maps date, from and to.
   let headerIdx = -1;
   let map = new Map<number, Field>();
@@ -384,7 +393,12 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
+const MAX_IMPORT_BYTES = 12 * 1024 * 1024;
+const MAX_GRID_ROWS = 5001;
+const MAX_COLS = 64;
+
 export async function importFile(file: File): Promise<ImportResult> {
+  if (file.size > MAX_IMPORT_BYTES) throw new Error("That file is too large to import (limit 12 MB).");
   const name = file.name.toLowerCase();
   if (name.endsWith(".csv") || name.endsWith(".txt") || file.type === "text/csv") {
     return gridToTrips(parseCsv(await file.text()));

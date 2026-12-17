@@ -7,6 +7,7 @@ import { loadMap, type CameraMode, type Length, type MapData } from "./renderer"
 import { INK, J_MODE_COLOR, JournalRenderer, PAPER } from "./renderer-journal";
 import { sampleInputs } from "./sample";
 import { computeStats, fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
+import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
 import { MODE_LABEL, MODES, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { downloadWorkbook } from "./workbook";
 
@@ -31,6 +32,8 @@ let playing = false;
 let playhead = 0;
 let lastTick = 0;
 let exportAbort: AbortController | null = null;
+/** Saved recap from a session file. Used instead of computeStats while the view still matches. */
+let frozen: FrozenRecap | null = null;
 /** The big play button only shows until the first interaction with the preview. */
 let touched = false;
 function touch() {
@@ -73,9 +76,69 @@ function setTrips(trips: Trip[], replace: boolean) {
   refresh();
 }
 
+function editionSettings(): SnapshotSettings {
+  return {
+    page: "b",
+    year: state.year,
+    name: state.name,
+    size: state.size,
+    length: state.length,
+    pace: state.pace,
+    camera: state.camera,
+    modeFilter: state.modeFilter,
+  };
+}
+
+function applyEdition(s: SnapshotSettings) {
+  state.year = s.year;
+  state.name = s.name;
+  state.size = s.size;
+  state.length = s.length;
+  state.pace = s.pace;
+  state.camera = s.camera;
+  state.modeFilter = s.modeFilter;
+}
+
+function syncEdition() {
+  const press = (id: string, v: string) =>
+    $(id)
+      .querySelectorAll<HTMLButtonElement>("button[data-v]")
+      .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+  press("opt-format", state.size.join("x"));
+  press("opt-length", state.length);
+  press("opt-pace", String(state.pace));
+  press("opt-camera", state.camera);
+  $<HTMLInputElement>("opt-name").value = state.name;
+}
+
+function restoreSession(parsed: ParsedSnapshot): boolean {
+  applyEdition(parsed.settings);
+  frozen = { key: scoredKey(parsed.scored), stats: parsed.stats };
+  setTrips(parsed.trips, true);
+  syncEdition();
+  return stats === parsed.stats;
+}
+
 async function handleFile(file: File) {
   toast(`Reading <b>${esc(file.name)}</b>…`, "ok", true);
   try {
+    const session = await readSnapshotFile(file);
+    if (session) {
+      const replace = !state.trips.length || confirm(`Replace your ${state.trips.length} trips? Cancel adds these to them.`);
+      if (!replace) {
+        frozen = null;
+        setTrips(session.trips, false);
+        toast(`Added <b>${session.trips.length}</b> trips from <b>${esc(file.name)}</b>. The recap was recalculated because the lists were merged.`);
+      } else {
+        const kept = restoreSession(session);
+        toast(
+          kept
+            ? `Restored <b>${session.trips.length}</b> trips from <b>${esc(file.name)}</b>. Places and recap numbers were kept as saved, so nothing was recalculated.`
+            : `Restored <b>${session.trips.length}</b> trips from <b>${esc(file.name)}</b>. Places were kept as saved. This view needed a fresh recap.`
+        );
+      }
+      return;
+    }
     await loadPlaces();
     const res = await importFile(file);
     if (!res.trips.length) {
@@ -212,9 +275,23 @@ function wireControls() {
   $("btn-template").addEventListener("click", () => void downloadWorkbook(null, "travel-wrap-up-template.xlsx"));
   $("btn-sample-xlsx").addEventListener("click", async () => void downloadWorkbook((await sampleTrips()).trips, "travel-wrap-up-sample.xlsx"));
   $("btn-export-trips").addEventListener("click", () => void downloadWorkbook(state.trips, `my-trips-${new Date().toISOString().slice(0, 10)}.xlsx`));
+  $("btn-session").addEventListener("click", () => {
+    if (!stats) return;
+    downloadSnapshot(
+      buildSnapshot({
+        settings: editionSettings(),
+        trips: state.trips,
+        scoredTrips: filteredTrips(),
+        stats,
+        home: "",
+        excludedModes: [],
+      })
+    );
+  });
   $("btn-clear").addEventListener("click", () => {
     if (!confirm("Remove all trips from this page?")) return;
     state.trips = [];
+    frozen = null;
     refresh();
   });
 
@@ -330,7 +407,8 @@ function rebuild() {
   }
   const years = yearsOf(trips);
   const label = years.length > 1 ? `${years[0]}–${years[years.length - 1]}` : years[0];
-  stats = computeStats(trips, label);
+  const scored = { year: state.year, home: "", excludedModes: [] as Mode[], tripIds: trips.map((t) => t.id) };
+  stats = matchesFrozen(frozen, scored) ? frozen.stats : computeStats(trips, label);
   renderRecap(stats);
   if (!map) return;
   renderer = new JournalRenderer(stats, map, { width: state.size[0], height: state.size[1], length: state.length, name: state.name, pace: state.pace, camera: state.camera });
@@ -363,7 +441,7 @@ function renderLedger() {
           : "";
       lastMonth = month;
       const meta = [t.carrier, t.number].filter(Boolean).join(" · ") || MODE_LABEL[t.mode];
-      return `${header}<li class="jb-stub" data-id="${t.id}" style="--c:${J_MODE_COLOR[t.mode]}" tabindex="0" title="Jump the preview to this leg">
+      return `${header}<li class="jb-stub" data-id="${esc(t.id)}" style="--c:${J_MODE_COLOR[t.mode]}" tabindex="0" title="Jump the preview to this leg">
         <div class="jb-stub-date"><b>${t.date.slice(8, 10)}</b><span>${fmtDate(t.date, { weekday: "short" })}</span></div>
         <div class="jb-stub-route">
           <div class="codes"><b>${esc(shortCode(t.from))}</b><i aria-hidden="true">→</i><b>${esc(shortCode(t.to))}</b></div>
@@ -371,7 +449,7 @@ function renderLedger() {
           <div class="meta">${esc(meta)}</div>
         </div>
         <div class="jb-stub-end"><b>${fmtInt(t.distanceMi)}</b><span>mi${t.distanceGiven ? "" : "*"}</span><span>${fmtHours(t.durationMin)}</span></div>
-        <button type="button" class="jb-stub-del" data-del="${t.id}" aria-label="Remove ${esc(t.from.code)} to ${esc(t.to.code)}">×</button>
+        <button type="button" class="jb-stub-del" data-del="${esc(t.id)}" aria-label="Remove ${esc(t.from.code)} to ${esc(t.to.code)}">×</button>
       </li>`;
     })
     .join("");
@@ -648,6 +726,7 @@ function renderRecap(s: WrapStats) {
 /* ---------------- Init ---------------- */
 
 async function init() {
+  discardStoredTravel();
   wireControls();
   wireDialog();
   void loadPlaces().catch((e) => toast(esc((e as Error).message), "error", true));

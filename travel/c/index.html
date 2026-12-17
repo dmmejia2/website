@@ -6,6 +6,8 @@
     <meta name="robots" content="noindex" />
     <meta name="description" content="Travel Wrap-Up: import your flights, buses, trains and road trips and get a year-in-travel recap and an animated globe video." />
     <meta name="theme-color" content="#060a1c" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <title>Travel Wrap-Up</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -44,17 +46,17 @@
           collect passport stamps, and download a video ready for Instagram.
         </p>
         <ul class="c-hero-points">
-          <li>Excel or CSV, only Date, From and To required</li>
+          <li>Excel, CSV, or a session file you saved earlier</li>
           <li>Airports, cities or coordinates, on every continent</li>
-          <li>MP4 for Reels, Stories or feed</li>
+          <li>Nothing is stored here. Download a session file to keep the recap.</li>
         </ul>
       </div>
       <div class="c-tickets">
         <label class="c-ticket c-ticket-hot" id="drop-zone">
-          <input type="file" id="file-input" accept=".xlsx,.csv,.txt" hidden />
+          <input type="file" id="file-input" accept=".xlsx,.csv,.txt,.json,application/json" hidden />
           <span class="k">Import</span>
           <strong>Drop your spreadsheet</strong>
-          <span class="sub">.xlsx or .csv · or click to choose</span>
+          <span class="sub">.xlsx, .csv, or a session .json</span>
           <span class="stub" aria-hidden="true">XLSX</span>
         </label>
         <button type="button" class="c-ticket" id="btn-sample">
@@ -128,13 +130,14 @@
           </table>
         </div>
         <div class="c-ledger-foot">
-          <label class="c-btn c-btn-ghost c-btn-sm">Import more<input type="file" id="file-input-2" accept=".xlsx,.csv,.txt" hidden /></label>
+          <label class="c-btn c-btn-ghost c-btn-sm">Import more<input type="file" id="file-input-2" accept=".xlsx,.csv,.txt,.json,application/json" hidden /></label>
+          <button type="button" class="c-btn c-btn-primary c-btn-sm" id="btn-session">Download session</button>
           <button type="button" class="c-btn c-btn-ghost c-btn-sm" id="btn-export-trips">Save to Excel</button>
           <button type="button" class="c-btn c-btn-ghost c-btn-sm" id="btn-template-2">Template</button>
           <button type="button" class="c-btn c-btn-ghost c-btn-sm" id="btn-sample-xlsx-2">Sample .xlsx</button>
           <button type="button" class="c-btn c-btn-quiet c-btn-sm" id="btn-clear">Clear all</button>
         </div>
-        <label class="c-keep"><input type="checkbox" id="keep" /> Remember my trips in this browser</label>
+        <p class="c-private">Nothing is saved in this browser or on the server. The session file keeps your trips, settings, and the recap numbers, so dropping it back in later skips the calculation.</p>
       </aside>
 
       <section class="c-stage" aria-label="Video preview">
