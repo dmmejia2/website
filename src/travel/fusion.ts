@@ -10,7 +10,7 @@ import { JournalRenderer } from "./renderer-journal";
 import { sampleInputs } from "./sample";
 import { computeStats, dist, fmtDate, fmtDist, fmtHours, fmtInt, MONTHS, setUnits, unitWords, type Units, type WrapStats } from "./stats";
 import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
-import { airlineBadgeHtml } from "./airlines";
+import { airlineBadgeHtml, preloadAirlineLogos } from "./airlines";
 import { MODE_LABEL, MODES, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { COLUMNS, downloadWorkbook } from "./workbook";
 
@@ -57,6 +57,11 @@ interface Prefs {
   tagline: string;
   showPass: boolean;
   showHeader: boolean;
+  showLogos: boolean;
+  showPhase: boolean;
+  showContrail: boolean;
+  showLabels: boolean;
+  showPastRoutes: boolean;
   sort: Sort;
   // Edition settings, so the page comes back the way you left it.
   name?: string;
@@ -78,6 +83,11 @@ const defaultPrefs = (): Prefs => ({
   tagline: "Year in travel",
   showPass: true,
   showHeader: true,
+  showLogos: true,
+  showPhase: true,
+  showContrail: true,
+  showLabels: true,
+  showPastRoutes: true,
   sort: "date",
 });
 
@@ -166,6 +176,11 @@ function editionSettings(): SnapshotSettings {
     tagline: prefs.tagline,
     showPass: prefs.showPass,
     showHeader: prefs.showHeader,
+    showLogos: prefs.showLogos,
+    showPhase: prefs.showPhase,
+    showContrail: prefs.showContrail,
+    showLabels: prefs.showLabels,
+    showPastRoutes: prefs.showPastRoutes,
   };
 }
 
@@ -184,6 +199,11 @@ function applyEdition(s: SnapshotSettings) {
   if (s.tagline != null) prefs.tagline = s.tagline;
   if (typeof s.showPass === "boolean") prefs.showPass = s.showPass;
   if (typeof s.showHeader === "boolean") prefs.showHeader = s.showHeader;
+  if (typeof s.showLogos === "boolean") prefs.showLogos = s.showLogos;
+  if (typeof s.showPhase === "boolean") prefs.showPhase = s.showPhase;
+  if (typeof s.showContrail === "boolean") prefs.showContrail = s.showContrail;
+  if (typeof s.showLabels === "boolean") prefs.showLabels = s.showLabels;
+  if (typeof s.showPastRoutes === "boolean") prefs.showPastRoutes = s.showPastRoutes;
   if (s.home != null) prefs.home = s.home;
   if (s.receipt) prefs.receipt = s.receipt.filter((id) => FACTS_BY_ID.has(id));
   if (s.cards) prefs.cards = s.cards.filter((id) => FACTS_BY_ID.has(id));
@@ -583,6 +603,11 @@ function rebuild() {
     facts: prefs.receipt,
     showPass: prefs.showPass,
     showHeader: prefs.showHeader,
+    showLogos: prefs.showLogos,
+    showPhase: prefs.showPhase,
+    showContrail: prefs.showContrail,
+    showLabels: prefs.showLabels,
+    showPastRoutes: prefs.showPastRoutes,
   };
   renderer =
     state.style === "globe" ? new WrapRenderer(stats, map, opts) : state.style === "journal" ? new JournalRenderer(stats, map, opts) : new FusionRenderer(stats, map, opts);
@@ -984,7 +1009,7 @@ async function init() {
   if (forgot) {
     toast("Removed trips that had been saved in this browser. Download a session file when you want to keep a recap. Nothing stays on this site.", "warn", true);
   }
-  const [m] = await Promise.all([loadMap(), fonts]);
+  const [m] = await Promise.all([loadMap(), fonts, preloadAirlineLogos()]);
   map = m;
   $("preview-loading").hidden = true;
   rebuild();
@@ -1041,10 +1066,14 @@ function renderCustomize() {
   $("chapter-note").textContent = prefs.chapters
     ? "Custom chapter list. Choose “Follow Length setting” to go back to the presets."
     : `Following the Length setting (${state.length}). Ticking a box switches to a custom list.`;
-  if (state.style !== "fusion") $("chapter-note").textContent += " Chapters apply to the Fusion video style.";
   $<HTMLInputElement>("opt-tagline").value = prefs.tagline;
   $<HTMLInputElement>("opt-showpass").checked = prefs.showPass;
   $<HTMLInputElement>("opt-showheader").checked = prefs.showHeader;
+  $<HTMLInputElement>("opt-showlogos").checked = prefs.showLogos;
+  $<HTMLInputElement>("opt-showphase").checked = prefs.showPhase;
+  $<HTMLInputElement>("opt-showcontrail").checked = prefs.showContrail;
+  $<HTMLInputElement>("opt-showlabels").checked = prefs.showLabels;
+  $<HTMLInputElement>("opt-showpast").checked = prefs.showPastRoutes;
 
   // Trips.
   const present = new Set(state.trips.map((t) => t.mode));
@@ -1164,6 +1193,16 @@ function wireCustomize() {
       prefs.showPass = t.checked;
     } else if (t.id === "opt-showheader") {
       prefs.showHeader = t.checked;
+    } else if (t.id === "opt-showlogos") {
+      prefs.showLogos = t.checked;
+    } else if (t.id === "opt-showphase") {
+      prefs.showPhase = t.checked;
+    } else if (t.id === "opt-showcontrail") {
+      prefs.showContrail = t.checked;
+    } else if (t.id === "opt-showlabels") {
+      prefs.showLabels = t.checked;
+    } else if (t.id === "opt-showpast") {
+      prefs.showPastRoutes = t.checked;
     } else if (t.id === "opt-home") {
       prefs.home = (t as unknown as HTMLSelectElement).value;
     } else return;

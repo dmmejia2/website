@@ -3,7 +3,8 @@
  * set pieces restyled to match: boarding passes per leg, an odometer, passport stamps, a split-flap
  * departure board, a receipt of fast facts and a luggage tag.
  */
-import { airlineAccent, drawAirlineLogo } from "./airlines";
+import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
+import { chapterEnabled, FUSION_CHAPTERS } from "./chapters";
 import { drawAirliner, FLIGHT_PHASE_LABEL, ICONS, MODE_COLOR, phaseFromProgress, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { DEFAULT_RECEIPT, resolveFacts } from "./facts";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, type WrapStats } from "./stats";
@@ -26,26 +27,14 @@ export interface FusionOptions {
   showPass?: boolean;
   /** Show the date / leg / distance header during the journey (default on). */
   showHeader?: boolean;
+  showLogos?: boolean;
+  showPhase?: boolean;
+  showContrail?: boolean;
+  showLabels?: boolean;
+  showPastRoutes?: boolean;
 }
 
-/** Every chapter the Fusion video can show, with the Length presets that include it by default. */
-export const FUSION_CHAPTERS: { id: string; label: string; presets: Length[] }[] = [
-  { id: "intro", label: "Intro", presets: ["short", "standard", "long"] },
-  { id: "journey", label: "Journey (map)", presets: ["short", "standard", "long"] },
-  { id: "distance", label: "Distance odometer", presets: ["short", "standard", "long"] },
-  { id: "time", label: "Time in transit", presets: ["standard", "long"] },
-  { id: "passport", label: "Passport stamps", presets: ["short", "standard", "long"] },
-  { id: "departures", label: "Departure board", presets: ["short", "standard", "long"] },
-  { id: "route", label: "Top route", presets: ["standard", "long"] },
-  { id: "longest", label: "Longest trip", presets: ["standard", "long"] },
-  { id: "calendar", label: "Busiest month", presets: ["standard", "long"] },
-  { id: "carriers", label: "Carriers", presets: ["standard", "long"] },
-  { id: "compass", label: "Farthest & compass", presets: ["long"] },
-  { id: "facts", label: "Fast facts receipt", presets: ["long"] },
-  { id: "persona", label: "Travel personality", presets: ["short", "standard", "long"] },
-  { id: "summary", label: "Summary card", presets: ["short", "standard", "long"] },
-  { id: "passport_page", label: "Passport page", presets: ["standard", "long"] },
-];
+export { FUSION_CHAPTERS };
 
 const FONT = "Archivo, 'Plus Jakarta Sans', system-ui, sans-serif";
 const NAVY = "#060A1C";
@@ -55,6 +44,26 @@ const PINK = "#FF6B9A";
 const GOLD = "#FFD166";
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+
+/** Dark airline colors disappear on the navy ticket, so lift them for text. */
+function inkOnDark(hex: string): string {
+  const n = hex.replace("#", "");
+  if (n.length !== 6) return hex;
+  const r = parseInt(n.slice(0, 2), 16) / 255;
+  const g = parseInt(n.slice(2, 4), 16) / 255;
+  const b = parseInt(n.slice(4, 6), 16) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum < 0.42 ? "#E8F4FF" : hex;
+}
+
+function bandInk(accent: string): string {
+  const n = accent.replace("#", "");
+  if (n.length !== 6) return NAVY;
+  const r = parseInt(n.slice(0, 2), 16) / 255;
+  const g = parseInt(n.slice(2, 4), 16) / 255;
+  const b = parseInt(n.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45 ? "#F4F7FB" : NAVY;
+}
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
@@ -274,7 +283,7 @@ export class FusionRenderer {
     const st = this.stats;
     const L = this.opts.length;
     const dur = L === "long" ? 3.3 : 3;
-    const on = (id: string) => this.opts.chapters?.[id] ?? FUSION_CHAPTERS.find((c) => c.id === id)!.presets.includes(L);
+    const on = (id: string) => chapterEnabled(id, L, this.opts.chapters);
     const list: Omit<Chapter, "start">[] = [];
     const add = (id: string, label: string, d: number, ok: boolean, draw: Chapter["draw"]) => {
       if (ok && on(id)) list.push({ label, dur: d, draw });
@@ -406,17 +415,23 @@ export class FusionRenderer {
       t.mode === "flight" ? "BOARDING PASS" : t.mode === "train" ? "RAIL TICKET" : t.mode === "bus" ? "BUS TICKET" : t.mode === "car" ? "ROAD TRIP" : t.mode === "boat" ? "FERRY TICKET" : "TRAVEL PASS";
     const bt = band * 0.42;
     const logoSize = band * 0.72;
-    if (t.mode === "flight") {
-      drawAirlineLogo(ctx, t.carrier, x + 22 * s + logoSize / 2, y + band / 2, logoSize);
-      txt(ctx, kind, x + 34 * s + logoSize, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: NAVY, spacing: 3 * s });
+    const showLogos = this.opts.showLogos !== false;
+    const headerInk = bandInk(accent);
+    if (t.mode === "flight" && showLogos) {
+      const logoW = airlineLogoWidth(t.carrier, logoSize);
+      drawAirlineLogo(ctx, t.carrier, x + 18 * s + logoW / 2, y + band / 2, logoSize);
+      txt(ctx, kind, x + 28 * s + logoW, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: headerInk, spacing: 3 * s, maxW: perfX - x - logoW - 80 * s });
+    } else if (t.mode === "flight") {
+      drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, headerInk, Math.PI / 2);
+      txt(ctx, kind, x + 44 * s + bt * 1.3, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: headerInk, spacing: 3 * s });
     } else {
-      drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, NAVY, 0);
-      txt(ctx, kind, x + 44 * s + bt * 1.3, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: NAVY, spacing: 3 * s });
+      drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, headerInk, 0);
+      txt(ctx, kind, x + 44 * s + bt * 1.3, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: headerInk, spacing: 3 * s });
     }
     txt(ctx, (t.carrier ?? MODE_LABEL[t.mode]).toUpperCase(), perfX - 30 * s, y + band / 2 + bt * 0.34, {
       size: bt * 0.85,
       weight: 800,
-      color: NAVY,
+      color: headerInk,
       align: "right",
       maxW: (perfX - x) * 0.42,
     });
@@ -446,17 +461,15 @@ export class FusionRenderer {
     ctx.stroke();
     ctx.restore();
     ctx.save();
-    ctx.shadowColor = accent;
-    ctx.shadowBlur = 14 * s;
     if (t.mode === "flight") drawAirliner(ctx, lerp(lx0, lx1, q), ly, Math.PI / 2, 46 * s, { color: accent, lift: q > 0.02 && q < 0.98 ? 1 : 0, pulse: q * 4 });
     else drawIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 42 * s, "#fff");
     ctx.restore();
-    if (t.mode === "flight") {
+    if (t.mode === "flight" && this.opts.showPhase !== false) {
       txt(ctx, FLIGHT_PHASE_LABEL[phaseFromProgress(q)].toUpperCase(), (lx0 + lx1) / 2, ly + 34 * s, {
         size: 18 * s,
         weight: 800,
         align: "center",
-        color: accent,
+        color: inkOnDark(accent),
         spacing: 1.5 * s,
       });
     }
@@ -492,7 +505,7 @@ export class FusionRenderer {
     const sl = perfX + 26 * s;
     const sw = x + w - 26 * s - sl;
     txt(ctx, "LEG", sl, y + band + h * 0.13, { size: h * 0.045, weight: 700, color: "rgba(255,255,255,0.5)", spacing: 2 * s });
-    txt(ctx, `${idx + 1}/${total}`, sl, y + band + h * 0.27, { size: h * 0.13, weight: 900, color: accent, maxW: sw });
+    txt(ctx, `${idx + 1}/${total}`, sl, y + band + h * 0.27, { size: h * 0.13, weight: 900, color: inkOnDark(accent), maxW: sw });
     txt(ctx, `${fmtInt(dist(t.distanceMi))} ${unitWords().upperShort}`, sl, y + band + h * 0.37, { size: h * 0.05, weight: 800, maxW: sw });
     barcode(ctx, sl, y + h - h * 0.38, sw, h * 0.26, hash(t.id + t.date), "rgba(255,255,255,0.85)");
   }
@@ -1155,13 +1168,14 @@ export class FusionRenderer {
     this.kicker(ctx, "You rode with", cy - 230 * s, t, sty.ink);
     const top = st.carriers[0];
     const pop = easeOutBack(clamp((t - 0.2) / 0.6));
-    const logoR = 56 * s;
-    const nameX = pad + logoR * 2 + 28 * s;
+    const logoH = 112 * s;
+    const logoW = airlineLogoWidth(top.item, logoH);
+    const nameX = pad + logoW + 28 * s;
     ctx.save();
     ctx.globalAlpha = clamp(pop);
-    ctx.translate(pad + logoR, cy - 24 * s);
+    ctx.translate(pad + logoW / 2, cy - 24 * s);
     ctx.scale(0.88 + 0.12 * pop, 0.88 + 0.12 * pop);
-    drawAirlineLogo(ctx, top.item, 0, 0, logoR * 2);
+    drawAirlineLogo(ctx, top.item, 0, 0, logoH);
     ctx.restore();
     ctx.save();
     ctx.translate(nameX, cy - 8 * s);
@@ -1181,11 +1195,13 @@ export class FusionRenderer {
       ctx.fillStyle = this.glass(sty.ink);
       ctx.fill();
       ctx.restore();
+      const rowLogoH = 52 * s;
+      const rowLogoW = airlineLogoWidth(c.item, rowLogoH);
       ctx.save();
       ctx.globalAlpha = al;
-      drawAirlineLogo(ctx, c.item, pad + 42 * s, rowY + 42 * s, 52 * s);
+      drawAirlineLogo(ctx, c.item, pad + 16 * s + rowLogoW / 2, rowY + 42 * s, rowLogoH);
       ctx.restore();
-      txt(ctx, `${i + 2}. ${c.item}`, pad + 80 * s, rowY + 54 * s, { size: 32 * s, weight: 600, alpha: al, maxW: (W - pad * 2) * 0.62 });
+      txt(ctx, `${i + 2}. ${c.item}`, pad + 28 * s + rowLogoW, rowY + 54 * s, { size: 32 * s, weight: 600, alpha: al, maxW: (W - pad * 2) * 0.55 });
       txt(ctx, `${c.count}`, W - pad - 28 * s, rowY + 54 * s, { size: 36 * s, weight: 800, align: "right", alpha: al });
       y += 100 * s;
     });
