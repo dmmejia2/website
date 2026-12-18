@@ -70,6 +70,11 @@ export interface SnapshotSettings {
   tagline?: string;
   showPass?: boolean;
   showHeader?: boolean;
+  showLogos?: boolean;
+  showPhase?: boolean;
+  showContrail?: boolean;
+  showLabels?: boolean;
+  showPastRoutes?: boolean;
 }
 
 /** Stats with trip bodies replaced by ids, so the file doesn't store every trip twice. */
@@ -461,6 +466,11 @@ function cleanSettings(v: unknown): SnapshotSettings {
   if (typeof v.tagline === "string") settings.tagline = cleanText(v.tagline, 80, "Tagline");
   if (typeof v.showPass === "boolean") settings.showPass = v.showPass;
   if (typeof v.showHeader === "boolean") settings.showHeader = v.showHeader;
+  if (typeof v.showLogos === "boolean") settings.showLogos = v.showLogos;
+  if (typeof v.showPhase === "boolean") settings.showPhase = v.showPhase;
+  if (typeof v.showContrail === "boolean") settings.showContrail = v.showContrail;
+  if (typeof v.showLabels === "boolean") settings.showLabels = v.showLabels;
+  if (typeof v.showPastRoutes === "boolean") settings.showPastRoutes = v.showPastRoutes;
   if (typeof v.home === "string") settings.home = cleanText(v.home, 16, "Home");
   settings.receipt = idNames(v.receipt, "receipt");
   settings.cards = idNames(v.cards, "cards");

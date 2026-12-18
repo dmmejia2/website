@@ -7,6 +7,7 @@ import { computeStats, fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapSta
 import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
 import { MODE_LABEL, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { downloadWorkbook } from "./workbook";
+import { preloadAirlineLogos } from "./airlines";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -572,7 +573,7 @@ async function init() {
   const fontsReady = Promise.all(
     [500, 600, 700, 800, 900].map((w) => document.fonts.load(`${w} 40px Archivo`).catch(() => undefined))
   );
-  const [m] = await Promise.all([loadMap(), fontsReady]);
+  const [m] = await Promise.all([loadMap(), fontsReady, preloadAirlineLogos()]);
   map = m;
   $("preview-loading").hidden = true;
   rebuild();

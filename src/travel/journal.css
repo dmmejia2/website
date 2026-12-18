@@ -493,12 +493,24 @@ a {
 .jb-stub-route .c-air-generic {
   color: rgba(230, 240, 255, 0.92);
 }
-.jb-stub-route .codes b {
-  font-weight: 500;
-  max-width: 9ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.jb-stub-route .c-air svg,
+.jb-stub-route .c-air img {
+  width: 70%;
+  height: 70%;
+  display: block;
+}
+.jb-stub-route .c-air-word {
+  width: auto;
+  min-width: 46px;
+  max-width: 72px;
+  padding: 0 4px;
+  background: #f7f1e4;
+}
+.jb-stub-route .c-air-word img {
+  width: auto;
+  max-width: 64px;
+  height: 14px;
+  object-fit: contain;
 }
 .jb-stub-route .codes i {
   font-style: normal;

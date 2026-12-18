@@ -1,7 +1,11 @@
 /**
  * Airline marks for the video and tickets.
- * These are original monogram badges in familiar brand colors, not official trademark artwork.
+ * Compact symbols come from Simple Icons (CC0). Wordmarks are public-domain
+ * Commons files. They identify the carrier that flew the trip. Trademarks
+ * remain with the airlines. Unknown carriers get a generic wing badge.
  */
+
+import { AIRLINE_ICON_PATH, AIRLINE_ICON_VIEWBOX, AIRLINE_WORDMARK } from "./airline-art";
 
 export interface AirlineMark {
   code: string;
@@ -100,11 +104,52 @@ export function airlineAccent(carrier?: string, fallback = "#7CF0FF"): string {
   return airlineMark(carrier)?.primary ?? fallback;
 }
 
+const wordmarkImages = new Map<string, HTMLImageElement>();
+let wordmarkLoad: Promise<void> | null = null;
+
+/** Load wordmark SVGs before the first video frame. Safe to call more than once. */
+export function preloadAirlineLogos(): Promise<void> {
+  if (typeof Image === "undefined") return Promise.resolve();
+  wordmarkLoad ??= Promise.all(
+    Object.entries(AIRLINE_WORDMARK).map(
+      ([code, art]) =>
+        new Promise<void>((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            wordmarkImages.set(code, img);
+            resolve();
+          };
+          img.onerror = () => resolve();
+          img.src = art.src;
+        })
+    )
+  ).then(() => undefined);
+  return wordmarkLoad;
+}
+
+/** Drawn width of a logo of the given height. Wordmarks are wider than they are tall. */
+export function airlineLogoWidth(carrier: string | undefined, height: number): number {
+  const code = airlineCode(carrier);
+  const mark = code ? AIRLINE_WORDMARK[code] : undefined;
+  if (!mark || (code && AIRLINE_ICON_PATH[code])) return height;
+  return Math.min(height * mark.aspect, height * 3.4);
+}
+
 /** Compact HTML badge for ticket lists. Brand colors when known; slate wing otherwise. */
 export function airlineBadgeHtml(carrier: string | undefined, esc: (s: string) => string): string {
   const mark = airlineMark(carrier);
   if (mark) {
-    return `<span class="c-air" style="--a:${mark.primary};--b:${mark.secondary};--ink:${mark.ink}" title="${esc(mark.name)}">${esc(mark.code)}</span>`;
+    const path = AIRLINE_ICON_PATH[mark.code];
+    const word = AIRLINE_WORDMARK[mark.code];
+    const style = `--a:${mark.primary};--b:${mark.secondary};--ink:${mark.ink}`;
+    if (path) {
+      const box = AIRLINE_ICON_VIEWBOX[mark.code] ?? "0 0 24 24";
+      return `<span class="c-air" style="${style}" title="${esc(mark.name)}"><svg viewBox="${box}" aria-hidden="true"><path fill="currentColor" d="${path}"/></svg></span>`;
+    }
+    if (word) {
+      return `<span class="c-air c-air-word" style="${style}" title="${esc(mark.name)}"><img src="${word.src}" alt="" /></span>`;
+    }
+    return `<span class="c-air" style="${style}" title="${esc(mark.name)}">${esc(mark.code)}</span>`;
   }
   const label = carrier?.trim();
   const letters = label
@@ -118,7 +163,20 @@ export function airlineBadgeHtml(carrier: string | undefined, esc: (s: string) =
   return `<span class="c-air c-air-generic" title="${esc(label || "Carrier")}">${esc(letters)}</span>`;
 }
 
-/** Rounded badge with an airline monogram, or a generic wing mark when the carrier is unknown. */
+const iconPaths = new Map<string, Path2D>();
+
+function iconPath(code: string): Path2D | undefined {
+  const d = AIRLINE_ICON_PATH[code];
+  if (!d || typeof Path2D === "undefined") return undefined;
+  let path = iconPaths.get(code);
+  if (!path) {
+    path = new Path2D(d);
+    iconPaths.set(code, path);
+  }
+  return path;
+}
+
+/** Rounded badge with the airline mark, or a generic wing when the carrier is unknown. `size` is the height. */
 export function drawAirlineLogo(
   ctx: CanvasRenderingContext2D,
   carrier: string | undefined,
@@ -128,29 +186,62 @@ export function drawAirlineLogo(
   opts: { rounded?: boolean; frame?: boolean } = {}
 ) {
   const mark = airlineMark(carrier);
+  const code = mark?.code;
+  const width = airlineLogoWidth(carrier, size);
   const r = size / 2;
   ctx.save();
   ctx.translate(x, y);
 
   if (mark) {
-    const g = ctx.createLinearGradient(-r, -r, r, r);
-    g.addColorStop(0, mark.primary);
-    g.addColorStop(1, mark.secondary);
+    const wordOnly = !!(code && AIRLINE_WORDMARK[code] && !AIRLINE_ICON_PATH[code]);
     ctx.beginPath();
-    if (opts.rounded === false) ctx.rect(-r, -r, size, size);
-    else ctx.roundRect(-r, -r, size, size, r * 0.28);
-    ctx.fillStyle = g;
-    ctx.fill();
+    if (opts.rounded === false) ctx.rect(-width / 2, -r, width, size);
+    else ctx.roundRect(-width / 2, -r, width, size, Math.min(r * 0.28, size * 0.22));
+    if (wordOnly) {
+      ctx.fillStyle = "#f4f7fb";
+      ctx.fill();
+    } else {
+      const g = ctx.createLinearGradient(-width / 2, -r, width / 2, r);
+      g.addColorStop(0, mark.primary);
+      g.addColorStop(1, mark.secondary);
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
     if (opts.frame !== false) {
       ctx.strokeStyle = "rgba(255,255,255,0.28)";
       ctx.lineWidth = Math.max(1, size * 0.04);
       ctx.stroke();
     }
-    ctx.fillStyle = mark.ink;
-    ctx.font = `800 ${Math.round(size * 0.38)}px Archivo, 'Plus Jakarta Sans', system-ui, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(mark.code, 0, 1);
+    const path = code ? iconPath(code) : undefined;
+    const word = code ? wordmarkImages.get(code) : undefined;
+    if (path) {
+      const pad = size * 0.18;
+      const box = (code && AIRLINE_ICON_VIEWBOX[code] ? AIRLINE_ICON_VIEWBOX[code] : "0 0 24 24").split(" ").map(Number);
+      const scale = (size - pad * 2) / Math.max(box[2], box[3]);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-width / 2, -r, width, size);
+      ctx.clip();
+      ctx.translate(-(box[0] + box[2] / 2) * scale, -(box[1] + box[3] / 2) * scale);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = mark.ink;
+      ctx.fill(path);
+      ctx.restore();
+    } else if (word && word.complete && word.naturalWidth) {
+      const pad = size * 0.12;
+      const maxW = width - pad * 2;
+      const maxH = size - pad * 2;
+      const scale = Math.min(maxW / word.naturalWidth, maxH / word.naturalHeight);
+      const dw = word.naturalWidth * scale;
+      const dh = word.naturalHeight * scale;
+      ctx.drawImage(word, -dw / 2, -dh / 2, dw, dh);
+    } else {
+      ctx.fillStyle = mark.ink;
+      ctx.font = `800 ${Math.round(size * 0.38)}px Archivo, 'Plus Jakarta Sans', system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(mark.code, 0, 1);
+    }
   } else {
     // Generic carrier badge: a calm wing on a slate disc.
     ctx.beginPath();
