@@ -1,5 +1,5 @@
 import { geoGraticule10, geoOrthographic, geoPath, geoRotation, type GeoPermissibleObjects } from "d3-geo";
-import { airlineAccent } from "./airlines";
+import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
 import { chapterEnabled, GLOBE_SLIDE_CHAPTER } from "./chapters";
 import { angularDeg, greatCircle } from "./geo";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
@@ -54,6 +54,10 @@ export interface RenderOptions {
   /** Chapter id → include. Omitted chapters follow the Length preset. */
   chapters?: Record<string, boolean>;
   showHeader?: boolean;
+  /** Show the boarding pass during the journey (default on). */
+  showPass?: boolean;
+  showLogos?: boolean;
+  showPhase?: boolean;
   showContrail?: boolean;
   showLabels?: boolean;
   showPastRoutes?: boolean;
@@ -83,6 +87,72 @@ export const MODE_COLOR: Record<Mode, string> = {
 
 const FONT = "Archivo, 'Plus Jakarta Sans', system-ui, sans-serif";
 const BG = "#060A1C";
+const NAVY = "#060A1C";
+
+/** Dark airline colors disappear on the navy ticket, so lift them for text. */
+function inkOnDark(hex: string): string {
+  const n = hex.replace("#", "");
+  if (n.length !== 6) return hex;
+  const r = parseInt(n.slice(0, 2), 16) / 255;
+  const g = parseInt(n.slice(2, 4), 16) / 255;
+  const b = parseInt(n.slice(4, 6), 16) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum < 0.42 ? "#E8F4FF" : hex;
+}
+
+function bandInk(accent: string): string {
+  const n = accent.replace("#", "");
+  if (n.length !== 6) return NAVY;
+  const r = parseInt(n.slice(0, 2), 16) / 255;
+  const g = parseInt(n.slice(2, 4), 16) / 255;
+  const b = parseInt(n.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45 ? "#F4F7FB" : NAVY;
+}
+
+const hash = (str: string) => [...str].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+/** Ticket outline with half-circle notches at the perforation. */
+function ticketPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, perfX: number, r: number, n: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(perfX - n, y);
+  ctx.arc(perfX, y, n, Math.PI, 0, true);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(perfX + n, y + h);
+  ctx.arc(perfX, y + h, n, 0, Math.PI, true);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+function drawModeIcon(ctx: CanvasRenderingContext2D, mode: Mode, x: number, y: number, size: number, color: string, rot = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(size / 24, size / 24);
+  ctx.translate(-12, -12);
+  ctx.fillStyle = color;
+  ctx.fill(icon(mode), "evenodd");
+  ctx.restore();
+}
+
+function barcode(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, seed: number, color: string) {
+  const rnd = seeded(seed);
+  let px = x;
+  ctx.save();
+  ctx.fillStyle = color;
+  while (px < x + w - 2) {
+    const bw = 1.4 + rnd() * 4.2;
+    ctx.fillRect(px, y, bw, h);
+    px += bw + 1.2 + rnd() * 3.4;
+  }
+  ctx.restore();
+}
 
 export const ICONS: Record<Mode, string> = {
   flight:
@@ -498,8 +568,13 @@ export class WrapRenderer {
     this.W = opts.width;
     this.H = opts.height;
     this.tall = this.H / this.W > 1.45;
-    this.viewR = (this.tall ? 0.42 * this.W : this.H / this.W > 1.15 ? 0.36 * this.W : 0.3 * this.W) * (opts.globeScale ?? 1);
-    this.globeC = [this.W / 2, opts.globeY != null ? this.H * opts.globeY : this.tall ? this.H * 0.53 : this.H * 0.55];
+    // A boarding pass sits on the lower third of Globe A, so the globe rides a little higher.
+    const passOn = opts.hud !== "none" && opts.showPass !== false;
+    const feed = this.H / this.W > 1.15;
+    const globeScale = (opts.globeScale ?? 1) * (passOn && opts.globeScale == null ? (this.tall ? 0.9 : feed ? 0.84 : 0.66) : 1);
+    this.viewR = (this.tall ? 0.42 * this.W : feed ? 0.36 * this.W : 0.3 * this.W) * globeScale;
+    const globeY = opts.globeY ?? (passOn ? (this.tall ? 0.44 : feed ? 0.44 : 0.58) : this.tall ? 0.53 : 0.55);
+    this.globeC = [this.W / 2, this.H * globeY];
     const rnd = seeded(7);
     for (let i = 0; i < 180; i++) this.stars.push({ x: rnd() * this.W, y: rnd() * this.H, r: 0.6 + rnd() * 1.8, a: 0.2 + rnd() * 0.6 });
     const first = stats.trips[0];
@@ -1200,6 +1275,13 @@ export class WrapRenderer {
       const cur = isCurrent(p.code);
       if (this.opts.showLabels === false) continue;
       if (!cur && !showAllLabels) continue;
+      // Keep airport codes out of the journey header and the boarding pass.
+      if (this.opts.hud !== "none") {
+        const s2 = this.W / 1080;
+        const headerBottom = (this.tall ? 150 : 90) * s2 + 300 * s2;
+        const passTop = this.opts.showPass !== false ? this.passBox().y - 24 * s2 : this.H;
+        if (pt[1] < headerBottom || pt[1] > passTop) continue;
+      }
       const size = (cur ? 34 : 24) * s;
       ctx.font = font(cur ? 800 : 600, size);
       const w = ctx.measureText(p.code).width;
@@ -1242,7 +1324,7 @@ export class WrapRenderer {
     this.drawPlaces(ctx, cam, rot, legIdx, local < this.journeyLegTime ? leg : undefined, q);
     if (leg && local < this.journeyLegTime && local >= this.legs[0].start) this.drawVehicle(ctx, cam, rot, leg, q, legIdx);
 
-    if (this.opts.hud !== "none" && this.opts.showHeader !== false) this.drawJourneyHud(ctx, local, leg, q, legIdx);
+    if (this.opts.hud !== "none") this.drawJourneyHud(ctx, local, leg, q, legIdx);
   }
 
   /* ---------------- Public hooks used by Version C ---------------- */
@@ -1333,54 +1415,99 @@ export class WrapRenderer {
     this.globeC = saved;
   }
 
+  private passBox() {
+    const s = this.W / 1080;
+    const ratio = this.H / this.W;
+    const h = this.tall ? 430 * s : ratio > 1.15 ? 292 * s : 236 * s;
+    const y = this.H - h - (this.tall ? 36 : 18) * s;
+    return { x: 44 * s, w: this.W - 88 * s, h, y, s };
+  }
+
   private drawJourneyHud(ctx: CanvasRenderingContext2D, local: number, leg: LegAnim | undefined, q: number, legIdx: number) {
     const s = this.W / 1080;
     const W = this.W;
     const pad = 64 * s;
     const inOverview = local >= this.journeyLegTime;
     const multiYear = this.stats.label.length > 4;
+    const showHeader = this.opts.showHeader !== false;
+    const showPass = this.opts.showPass !== false;
+    const showLogos = this.opts.showLogos !== false;
+    if (!showHeader && !showPass) return;
 
-    // Top gradient for legibility.
-    const g = ctx.createLinearGradient(0, 0, 0, this.H * (this.tall ? 0.3 : 0.38));
-    g.addColorStop(0, "rgba(6,10,28,0.95)");
-    g.addColorStop(1, "rgba(6,10,28,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, this.H * (this.tall ? 0.3 : 0.38));
-    const g2 = ctx.createLinearGradient(0, this.H, 0, this.H * (this.tall ? 0.76 : 0.7));
+    const pass = this.passBox();
+
+    if (showHeader) {
+      // Top gradient for legibility.
+      const g = ctx.createLinearGradient(0, 0, 0, this.H * (this.tall ? 0.3 : 0.38));
+      g.addColorStop(0, "rgba(6,10,28,0.95)");
+      g.addColorStop(1, "rgba(6,10,28,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, this.H * (this.tall ? 0.3 : 0.38));
+    }
+    const g2 = ctx.createLinearGradient(0, this.H, 0, showPass ? pass.y - 80 * s : this.H * (this.tall ? 0.76 : 0.7));
     g2.addColorStop(0, "rgba(6,10,28,0.95)");
     g2.addColorStop(1, "rgba(6,10,28,0)");
     ctx.fillStyle = g2;
-    ctx.fillRect(0, this.H * (this.tall ? 0.76 : 0.7), W, this.H);
+    ctx.fillRect(0, showPass ? pass.y - 80 * s : this.H * (this.tall ? 0.76 : 0.7), W, this.H);
 
     const top = this.tall ? 150 * s : 90 * s;
-    drawText(ctx, `${this.stats.label} IN TRAVEL`, pad, top, { size: 30 * s, weight: 700, color: "rgba(255,255,255,0.6)", spacing: 4 * s });
+    if (showHeader) {
+      drawText(ctx, `${this.stats.label} IN TRAVEL`, pad, top, { size: 30 * s, weight: 700, color: "rgba(255,255,255,0.6)", spacing: 4 * s });
+      if (showPass) {
+        const milesNow = inOverview ? this.stats.miles : (leg?.milesBefore ?? 0) + (leg ? leg.trip.distanceMi * q : 0);
+        const legsNow = inOverview ? this.legs.length : legIdx + (q >= 0.999 ? 1 : 0);
+        drawText(ctx, fmtInt(dist(milesNow)), W - pad, top + 8 * s, { size: 44 * s, weight: 900, align: "right", color: "#7CF0FF" });
+        drawText(ctx, `${unitWords().upper}  ·  ${legsNow} LEGS`, W - pad, top + 40 * s, { size: 20 * s, weight: 700, align: "right", color: "rgba(255,255,255,0.6)", spacing: 1.5 * s });
+      }
 
-    if (inOverview) {
-      const a = easeOut(clamp((local - this.journeyLegTime) / 0.6));
-      drawText(ctx, "Every route,", pad, top + 90 * s, { size: 76 * s, weight: 800, alpha: a });
-      drawText(ctx, "one year.", pad, top + 170 * s, { size: 76 * s, weight: 800, color: "#7CF0FF", alpha: a });
-    } else if (leg) {
-      const t = leg.trip;
-      const dateStr = fmtDate(t.date, multiYear ? { month: "short", day: "numeric", year: "numeric" } : { month: "long", day: "numeric" });
-      drawText(ctx, dateStr, pad, top + 78 * s, { size: 64 * s, weight: 800, maxW: W - pad * 2 });
-      const route = `${t.from.code} → ${t.to.code}`;
-      drawText(ctx, route, pad, top + 160 * s, { size: 72 * s, weight: 900, color: MODE_COLOR[t.mode], maxW: W - pad * 2 });
-      const cities = `${t.from.city} to ${t.to.city}`;
-      drawText(ctx, cities, pad, top + 214 * s, { size: 34 * s, weight: 500, color: "rgba(255,255,255,0.85)", maxW: W - pad * 2 });
-      const phase = t.mode === "flight" ? FLIGHT_PHASE_LABEL[phaseFromProgress(q)] : "";
-      const detail = [MODE_LABEL[t.mode], t.number ?? t.carrier, phase, `${fmtInt(dist(t.distanceMi))} ${unitWords().short}`].filter(Boolean).join("  ·  ");
-      // Chip.
-      ctx.font = font(700, 28 * s);
-      const cw = Math.min(W - pad * 2, ctx.measureText(detail).width + 40 * s);
-      ctx.save();
-      roundRect(ctx, pad, top + 240 * s, cw, 52 * s, 26 * s);
-      ctx.fillStyle = "rgba(255,255,255,0.12)";
-      ctx.fill();
-      ctx.restore();
-      drawText(ctx, detail, pad + 20 * s, top + 276 * s, { size: 28 * s, weight: 700, maxW: cw - 40 * s });
+      if (inOverview) {
+        const a = easeOut(clamp((local - this.journeyLegTime) / 0.6));
+        drawText(ctx, "Every route,", pad, top + 90 * s, { size: 76 * s, weight: 800, alpha: a });
+        drawText(ctx, "one year.", pad, top + 170 * s, { size: 76 * s, weight: 800, color: "#7CF0FF", alpha: a });
+      } else if (leg) {
+        const t = leg.trip;
+        const dateStr = fmtDate(t.date, multiYear ? { month: "short", day: "numeric", year: "numeric" } : { month: "long", day: "numeric" });
+        drawText(ctx, dateStr, pad, top + 78 * s, { size: 64 * s, weight: 800, maxW: W - pad * 2 });
+        const route = `${t.from.code} → ${t.to.code}`;
+        drawText(ctx, route, pad, top + 160 * s, { size: 72 * s, weight: 900, color: MODE_COLOR[t.mode], maxW: W - pad * 2 });
+        const cities = `${t.from.city} to ${t.to.city}`;
+        drawText(ctx, cities, pad, top + 214 * s, { size: 34 * s, weight: 500, color: "rgba(255,255,255,0.85)", maxW: W - pad * 2 });
+        const phase = t.mode === "flight" && this.opts.showPhase !== false ? FLIGHT_PHASE_LABEL[phaseFromProgress(q)] : "";
+        const airline = t.carrier?.trim();
+        const detail = [MODE_LABEL[t.mode], airline, t.number, phase, `${fmtInt(dist(t.distanceMi))} ${unitWords().short}`].filter(Boolean).join("  ·  ");
+        const logoSize = 40 * s;
+        const logoW = t.mode === "flight" && showLogos ? airlineLogoWidth(t.carrier, logoSize) : 0;
+        const chipX = pad + (logoW ? logoW + 12 * s : 0);
+        ctx.font = font(700, 28 * s);
+        const cw = Math.min(W - chipX - pad, ctx.measureText(detail).width + 40 * s);
+        if (logoW) drawAirlineLogo(ctx, t.carrier, pad + logoW / 2, top + 266 * s, logoSize);
+        ctx.save();
+        roundRect(ctx, chipX, top + 240 * s, cw, 52 * s, 26 * s);
+        ctx.fillStyle = "rgba(255,255,255,0.12)";
+        ctx.fill();
+        ctx.restore();
+        drawText(ctx, detail, chipX + 20 * s, top + 276 * s, { size: 28 * s, weight: 700, maxW: cw - 40 * s });
+      }
     }
 
-    // Counters.
+    if (showPass) {
+      if (inOverview) this.summaryPass(ctx, easeOut(clamp((local - this.journeyLegTime) / 0.6)));
+      else if (leg) this.boardingPass(ctx, leg.trip, legIdx, this.legs.length, q);
+    }
+
+    if (!showHeader) return;
+
+    // Progress bar. With the boarding pass, it sits just above the ticket.
+    const prog = clamp(local / (this.journeyLegTime + this.overviewDur));
+    if (showPass) {
+      const barY = pass.y - 16 * s;
+      ctx.fillStyle = "rgba(255,255,255,0.15)";
+      ctx.fillRect(pad, barY, W - pad * 2, 6 * s);
+      ctx.fillStyle = "#7CF0FF";
+      ctx.fillRect(pad, barY, (W - pad * 2) * prog, 6 * s);
+      return;
+    }
+
     const legsDone = inOverview ? this.legs.length : legIdx + (q >= 0.999 ? 1 : 0);
     const miles = inOverview ? this.stats.miles : (leg?.milesBefore ?? 0) + (leg ? leg.trip.distanceMi * q : 0);
     const countries = inOverview ? this.finalCountries : legIdx > 0 ? this.legs[legIdx - 1].countriesAfter : 1;
@@ -1396,12 +1523,158 @@ export class WrapRenderer {
       drawText(ctx, c.value, x, y, { size: 64 * s, weight: 900, maxW: colW - 16 * s });
       drawText(ctx, c.label, x, y + 40 * s, { size: 24 * s, weight: 700, color: "rgba(255,255,255,0.6)", spacing: 3 * s });
     });
-    // Progress bar.
-    const prog = clamp(local / (this.journeyLegTime + this.overviewDur));
     ctx.fillStyle = "rgba(255,255,255,0.15)";
     ctx.fillRect(pad, y + 70 * s, W - pad * 2, 6 * s);
     ctx.fillStyle = "#7CF0FF";
     ctx.fillRect(pad, y + 70 * s, (W - pad * 2) * prog, 6 * s);
+  }
+
+  private boardingPass(ctx: CanvasRenderingContext2D, t: Trip, idx: number, total: number, q: number) {
+    const { x, w, h, y, s } = this.passBox();
+    const perfX = x + w * 0.74;
+    const accent = t.mode === "flight" ? airlineAccent(t.carrier, MODE_COLOR.flight) : MODE_COLOR[t.mode];
+    const compact = !this.tall;
+
+    ctx.save();
+    ticketPath(ctx, x, y, w, h, perfX, 28 * s, 18 * s);
+    ctx.fillStyle = "rgba(12,18,52,0.9)";
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 22 * s;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "rgba(124,240,255,0.35)";
+    ctx.lineWidth = 2 * s;
+    ctx.stroke();
+    ctx.clip();
+    const band = h * (compact ? 0.2 : 0.16);
+    const bg = ctx.createLinearGradient(x, 0, x + w, 0);
+    bg.addColorStop(0, accent);
+    bg.addColorStop(1, t.mode === "flight" ? "#C29BFF" : "#FF6B9A");
+    ctx.fillStyle = bg;
+    ctx.fillRect(x, y, w, band);
+    ctx.restore();
+
+    const kind =
+      t.mode === "flight" ? "BOARDING PASS" : t.mode === "train" ? "RAIL TICKET" : t.mode === "bus" ? "BUS TICKET" : t.mode === "car" ? "ROAD TRIP" : t.mode === "boat" ? "FERRY TICKET" : "TRAVEL PASS";
+    const bt = band * 0.42;
+    const logoSize = band * 0.72;
+    const showLogos = this.opts.showLogos !== false;
+    const headerInk = bandInk(accent);
+    if (t.mode === "flight" && showLogos) {
+      const logoW = airlineLogoWidth(t.carrier, logoSize);
+      drawAirlineLogo(ctx, t.carrier, x + 18 * s + logoW / 2, y + band / 2, logoSize);
+      drawText(ctx, kind, x + 28 * s + logoW, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: headerInk, spacing: 3 * s, maxW: perfX - x - logoW - 80 * s });
+    } else {
+      drawModeIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, headerInk, t.mode === "flight" ? Math.PI / 2 : 0);
+      drawText(ctx, kind, x + 44 * s + bt * 1.3, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: headerInk, spacing: 3 * s });
+    }
+    drawText(ctx, (t.carrier ?? MODE_LABEL[t.mode]).toUpperCase(), perfX - 30 * s, y + band / 2 + bt * 0.34, {
+      size: bt * 0.85,
+      weight: 800,
+      color: headerInk,
+      align: "right",
+      maxW: (perfX - x) * 0.42,
+    });
+
+    const L = x + 34 * s;
+    const R = perfX - 34 * s;
+    const codeSize = h * (compact ? 0.27 : 0.25);
+    const codeY = y + band + h * (compact ? 0.33 : 0.3);
+    drawText(ctx, shortCode(t.from), L, codeY, { size: codeSize, weight: 900, maxW: (R - L) * 0.33 });
+    drawText(ctx, shortCode(t.to), R, codeY, { size: codeSize, weight: 900, align: "right", maxW: (R - L) * 0.33 });
+    const lx0 = L + (R - L) * 0.41;
+    const lx1 = L + (R - L) * 0.59;
+    const ly = codeY - codeSize * 0.34;
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,0.25)";
+    ctx.lineWidth = 3 * s;
+    ctx.setLineDash([6 * s, 6 * s]);
+    ctx.beginPath();
+    ctx.moveTo(lx0, ly);
+    ctx.lineTo(lx1, ly);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(lx0, ly);
+    ctx.lineTo(lerp(lx0, lx1, q), ly);
+    ctx.stroke();
+    ctx.restore();
+    if (t.mode === "flight") drawAirliner(ctx, lerp(lx0, lx1, q), ly, Math.PI / 2, 46 * s, { color: accent, lift: q > 0.02 && q < 0.98 ? 1 : 0, pulse: q * 4 });
+    else drawModeIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 42 * s, "#fff");
+    if (t.mode === "flight" && this.opts.showPhase !== false) {
+      drawText(ctx, FLIGHT_PHASE_LABEL[phaseFromProgress(q)].toUpperCase(), (lx0 + lx1) / 2, ly + 28 * s, {
+        size: 16 * s,
+        weight: 800,
+        align: "center",
+        color: inkOnDark(accent),
+        spacing: 1.5 * s,
+      });
+    }
+    if (!compact || h > 280 * s) {
+      const cy = codeY + h * (compact ? 0.1 : 0.11);
+      drawText(ctx, t.from.city, L, cy, { size: h * 0.055, weight: 500, color: "rgba(255,255,255,0.7)", maxW: (R - L) * 0.4 });
+      drawText(ctx, t.to.city, R, cy, { size: h * 0.055, weight: 500, color: "rgba(255,255,255,0.7)", align: "right", maxW: (R - L) * 0.4 });
+    }
+
+    const fields: [string, string][] = [["DATE", fmtDate(t.date, { day: "2-digit", month: "short" }).toUpperCase()]];
+    if (t.departTime) fields.push(["DEPART", t.departTime]);
+    if (t.number) fields.push([t.mode === "flight" ? "FLIGHT" : "ROUTE", t.number]);
+    if (t.seat) fields.push(["SEAT", t.seat.length > 6 ? t.seat.split(",").pop()!.trim() : t.seat]);
+    if (t.cabin && fields.length < 5) fields.push(["CLASS", t.cabin.split(" ")[0].toUpperCase()]);
+    if (fields.length < 4) fields.push(["TIME", fmtHours(t.durationMin)]);
+    const fy = y + h - h * (compact ? 0.11 : 0.12);
+    const fw = (R - L) / fields.length;
+    fields.forEach(([k, v], j) => {
+      const fx = L + j * fw;
+      drawText(ctx, k, fx, fy - h * 0.085, { size: h * 0.04, weight: 700, color: "rgba(255,255,255,0.5)", spacing: 2 * s });
+      drawText(ctx, v, fx, fy, { size: h * 0.062, weight: 800, maxW: fw - 12 * s });
+    });
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,0.2)";
+    ctx.lineWidth = 2.5 * s;
+    ctx.setLineDash([8 * s, 8 * s]);
+    ctx.beginPath();
+    ctx.moveTo(perfX, y + 24 * s);
+    ctx.lineTo(perfX, y + h - 24 * s);
+    ctx.stroke();
+    ctx.restore();
+    const sl = perfX + 26 * s;
+    const sw = x + w - 26 * s - sl;
+    drawText(ctx, "LEG", sl, y + band + h * 0.13, { size: h * 0.045, weight: 700, color: "rgba(255,255,255,0.5)", spacing: 2 * s });
+    drawText(ctx, `${idx + 1}/${total}`, sl, y + band + h * 0.27, { size: h * 0.13, weight: 900, color: inkOnDark(accent), maxW: sw });
+    drawText(ctx, `${fmtInt(dist(t.distanceMi))} ${unitWords().upperShort}`, sl, y + band + h * 0.37, { size: h * 0.05, weight: 800, maxW: sw });
+    barcode(ctx, sl, y + h - h * 0.38, sw, h * 0.26, hash(t.id + t.date), "rgba(255,255,255,0.85)");
+  }
+
+  private summaryPass(ctx: CanvasRenderingContext2D, a: number) {
+    const { x, w, h, y, s } = this.passBox();
+    const perfX = x + w * 0.74;
+    ctx.save();
+    ctx.globalAlpha = clamp(a * 2);
+    ticketPath(ctx, x, y + (1 - a) * 40 * s, w, h, perfX, 28 * s, 18 * s);
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, "#FF3D7F");
+    g.addColorStop(1, "#6D28D9");
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.restore();
+    const py = y + (1 - a) * 40 * s;
+    const st = this.stats;
+    const cells: [string, string][] = [
+      [unitWords().upper, fmtInt(dist(st.miles))],
+      ["LEGS", fmtInt(st.legs)],
+      ["COUNTRIES", fmtInt(st.countries.length)],
+    ];
+    const cw = (perfX - x - 68 * s) / cells.length;
+    cells.forEach(([k, v], j) => {
+      const cx = x + 34 * s + j * cw;
+      drawText(ctx, v, cx, py + h * 0.56, { size: h * 0.22, weight: 900, maxW: cw - 14 * s, alpha: a });
+      drawText(ctx, k, cx, py + h * 0.72, { size: h * 0.055, weight: 800, color: "rgba(255,255,255,0.75)", spacing: 3 * s, alpha: a });
+    });
+    drawText(ctx, "YEAR", perfX + 26 * s, py + h * 0.42, { size: h * 0.05, weight: 800, color: "rgba(255,255,255,0.75)", spacing: 2 * s, alpha: a });
+    drawText(ctx, st.label, perfX + 26 * s, py + h * 0.62, { size: h * 0.16, weight: 900, alpha: a, maxW: x + w - perfX - 52 * s });
   }
 
   /* ---------------- Intro ---------------- */
@@ -1522,17 +1795,29 @@ export class WrapRenderer {
 
     let bigText = sl.big;
     if (sl.count) bigText = sl.count.fmt(sl.count.value * easeOut(clamp((local - 0.2) / 1.1)));
-    const bigSize = fitFont(ctx, sl.big, 900, (sl.big.length <= 6 ? 260 : 190) * s, maxW);
+    const carrierLogo = sl.id === "carrier" && this.opts.showLogos !== false;
+    const logoH = 112 * s;
+    const logoW = carrierLogo ? airlineLogoWidth(sl.big, logoH) : 0;
+    const nameX = carrierLogo ? pad + logoW + 28 * s : pad;
+    const bigSize = fitFont(ctx, sl.big, 900, (sl.big.length <= 6 ? 260 : carrierLogo ? 96 : 190) * s, W - nameX - pad);
     const pop = easeOutBack(clamp((local - 0.2) / 0.6));
+    if (carrierLogo) {
+      ctx.save();
+      ctx.globalAlpha = clamp(pop);
+      ctx.translate(pad + logoW / 2, centerY - 24 * s);
+      ctx.scale(0.88 + 0.12 * pop, 0.88 + 0.12 * pop);
+      drawAirlineLogo(ctx, sl.big, 0, 0, logoH);
+      ctx.restore();
+    }
     ctx.save();
-    ctx.translate(pad, centerY);
+    ctx.translate(nameX, centerY);
     ctx.scale(0.85 + 0.15 * pop, 0.85 + 0.15 * pop);
     ctx.globalAlpha = clamp(pop);
     drawText(ctx, bigText, 0, 0, { size: bigSize, weight: 900, color: sl.ink });
     ctx.restore();
 
-    drawText(ctx, sl.sub, pad, centerY + 90 * s + rise(0.45), { size: 64 * s, weight: 800, color: sl.ink, alpha: a(0.45), maxW });
-    if (sl.sub2) drawText(ctx, sl.sub2, pad, centerY + 160 * s + rise(0.6), { size: 38 * s, weight: 500, color: sl.ink, alpha: a(0.6) * 0.9, maxW });
+    drawText(ctx, sl.sub, carrierLogo ? nameX : pad, centerY + 90 * s + rise(0.45), { size: carrierLogo ? 52 * s : 64 * s, weight: 800, color: sl.ink, alpha: a(0.45), maxW: W - (carrierLogo ? nameX : pad) - pad });
+    if (sl.sub2) drawText(ctx, sl.sub2, carrierLogo ? nameX : pad, centerY + 160 * s + rise(0.6), { size: 38 * s, weight: 500, color: sl.ink, alpha: a(0.6) * 0.9, maxW: W - (carrierLogo ? nameX : pad) - pad });
 
     let y = centerY + (sl.sub2 ? 260 : 200) * s;
     if (sl.list?.length) {
@@ -1551,7 +1836,16 @@ export class WrapRenderer {
           ctx.fill();
         }
         ctx.restore();
-        drawText(ctx, row.label, pad + 28 * s, y + 54 * s + rise(d), { size: 32 * s, weight: 600, color: sl.ink, alpha: al, maxW: maxW * 0.68 });
+        const rowLogo = sl.id === "carrier" && this.opts.showLogos !== false;
+        const rowLogoH = 48 * s;
+        const rowLogoW = rowLogo ? airlineLogoWidth(row.label, rowLogoH) : 0;
+        if (rowLogo) {
+          ctx.save();
+          ctx.globalAlpha = al;
+          drawAirlineLogo(ctx, row.label, pad + 16 * s + rowLogoW / 2, y + rise(d) + 42 * s, rowLogoH);
+          ctx.restore();
+        }
+        drawText(ctx, row.label, pad + 28 * s + rowLogoW, y + 54 * s + rise(d), { size: 32 * s, weight: 600, color: sl.ink, alpha: al, maxW: maxW * 0.68 - rowLogoW });
         drawText(ctx, row.value, pad + maxW - 28 * s, y + 54 * s + rise(d), { size: 36 * s, weight: 800, color: sl.ink, alpha: al, align: "right", maxW: maxW * 0.3 });
         y += 100 * s;
       });
