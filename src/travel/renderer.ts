@@ -1,5 +1,6 @@
 import { geoGraticule10, geoOrthographic, geoPath, geoRotation, type GeoPermissibleObjects } from "d3-geo";
 import { airlineAccent } from "./airlines";
+import { chapterEnabled, GLOBE_SLIDE_CHAPTER } from "./chapters";
 import { angularDeg, greatCircle } from "./geo";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Trip } from "./types";
@@ -50,6 +51,12 @@ export interface RenderOptions {
   globeY?: number;
   /** Multiplier on the globe's on-screen size. */
   globeScale?: number;
+  /** Chapter id → include. Omitted chapters follow the Length preset. */
+  chapters?: Record<string, boolean>;
+  showHeader?: boolean;
+  showContrail?: boolean;
+  showLabels?: boolean;
+  showPastRoutes?: boolean;
 }
 
 export type CameraMode = "route" | "follow" | "wide";
@@ -737,11 +744,17 @@ export class WrapRenderer {
       sections.push(sec);
       t += sec.dur;
     };
-    push({ kind: "intro", start: t, dur: 3 });
-    if (this.legs.length) push({ kind: "journey", start: t, dur: this.journeyLegTime + this.overviewDur });
-    const slideDur = this.opts.length === "long" ? 3.2 : 2.9;
-    for (const slide of this.buildSlides()) push({ kind: "slide", start: t, dur: slideDur, slide });
-    push({ kind: "outro", start: t, dur: 5 });
+    const L = this.opts.length;
+    const on = (id: string) => chapterEnabled(id, L, this.opts.chapters);
+    if (on("intro")) push({ kind: "intro", start: t, dur: 3 });
+    if (this.legs.length && on("journey")) push({ kind: "journey", start: t, dur: this.journeyLegTime + this.overviewDur });
+    const slideDur = L === "long" ? 3.2 : 2.9;
+    for (const slide of this.buildSlides()) {
+      const id = GLOBE_SLIDE_CHAPTER[slide.id];
+      if (!id || on(id)) push({ kind: "slide", start: t, dur: slideDur, slide });
+    }
+    if (on("summary")) push({ kind: "outro", start: t, dur: 5 });
+    if (!sections.length) push({ kind: "outro", start: t, dur: 5 });
     this.sections = sections;
     return t;
   }
@@ -922,7 +935,7 @@ export class WrapRenderer {
     if (dashed) ctx.setLineDash([style.width * 2.2, style.width * 1.8]);
     if (style.glow) {
       ctx.shadowColor = style.color;
-      ctx.shadowBlur = style.width * 4;
+      ctx.shadowBlur = style.width * 2.2;
     }
     ctx.beginPath();
     let pen = false;
@@ -1185,12 +1198,13 @@ export class WrapRenderer {
       ctx.fill();
       ctx.restore();
       const cur = isCurrent(p.code);
+      if (this.opts.showLabels === false) continue;
       if (!cur && !showAllLabels) continue;
       const size = (cur ? 34 : 24) * s;
       ctx.font = font(cur ? 800 : 600, size);
       const w = ctx.measureText(p.code).width;
-      const planeOnDot = !!current && ((q < 0.22 && p.code === current.trip.from.code) || (q > 0.8 && p.code === current.trip.to.code));
-      const liftLabel = planeOnDot ? size * 1.45 : 0;
+      const planeOnDot = !!current && ((q < 0.28 && p.code === current.trip.from.code) || (q > 0.74 && p.code === current.trip.to.code));
+      const liftLabel = planeOnDot ? size * 2.1 : 0;
       const box: [number, number, number, number] = [pt[0] + r + 8 * s, pt[1] - size * 0.8 - liftLabel, w, size];
       if (labels.some((b) => box[0] < b[0] + b[2] && box[0] + box[2] > b[0] && box[1] < b[1] + b[3] && box[1] + box[3] > b[1])) continue;
       labels.push(box);
@@ -1210,23 +1224,25 @@ export class WrapRenderer {
     const s = this.W / 1080;
 
     // Past legs.
-    for (let i = 0; i < legIdx; i++) {
-      const l = this.legs[i];
-      this.drawArc(ctx, cam, rot, l, 1, { color: MODE_COLOR[l.trip.mode], width: 3 * s, alpha: 0.55 });
+    if (this.opts.showPastRoutes !== false) {
+      for (let i = 0; i < legIdx; i++) {
+        const l = this.legs[i];
+        this.drawArc(ctx, cam, rot, l, 1, { color: MODE_COLOR[l.trip.mode], width: 3 * s, alpha: 0.55 });
+      }
     }
     if (leg && local < this.journeyLegTime) {
       const c = MODE_COLOR[leg.trip.mode];
       this.drawArc(ctx, cam, rot, leg, 1, { color: c, width: 2 * s, alpha: 0.18 });
       if (q > 0) {
-        this.drawArc(ctx, cam, rot, leg, q, { color: c, width: 9 * s, alpha: 0.28, glow: true });
-        this.drawArc(ctx, cam, rot, leg, q, { color: c, width: 5.2 * s, alpha: 0.98, glow: true });
+        this.drawArc(ctx, cam, rot, leg, q, { color: c, width: 7 * s, alpha: 0.22, glow: true });
+        this.drawArc(ctx, cam, rot, leg, q, { color: c, width: 4.4 * s, alpha: 0.96, glow: true });
       }
-      if (leg.trip.mode === "flight" && q > 0 && q < 1) this.drawContrail(ctx, cam, rot, leg, q);
+      if (this.opts.showContrail !== false && leg.trip.mode === "flight" && q > 0 && q < 1) this.drawContrail(ctx, cam, rot, leg, q);
     }
     this.drawPlaces(ctx, cam, rot, legIdx, local < this.journeyLegTime ? leg : undefined, q);
     if (leg && local < this.journeyLegTime && local >= this.legs[0].start) this.drawVehicle(ctx, cam, rot, leg, q, legIdx);
 
-    if (this.opts.hud !== "none") this.drawJourneyHud(ctx, local, leg, q, legIdx);
+    if (this.opts.hud !== "none" && this.opts.showHeader !== false) this.drawJourneyHud(ctx, local, leg, q, legIdx);
   }
 
   /* ---------------- Public hooks used by Version C ---------------- */

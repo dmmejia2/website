@@ -626,6 +626,25 @@ a {
   color: rgba(230, 240, 255, 0.92);
   background: linear-gradient(135deg, #1a2744, #0d1528);
 }
+.c-air svg,
+.c-air img {
+  width: 70%;
+  height: 70%;
+  display: block;
+}
+.c-air-word {
+  width: auto;
+  min-width: 46px;
+  max-width: 72px;
+  padding: 0 4px;
+  background: #f4f7fb;
+}
+.c-air-word img {
+  width: auto;
+  max-width: 64px;
+  height: 14px;
+  object-fit: contain;
+}
 .c-stub .codes b {
   flex: 0 0 auto;
   white-space: nowrap;

@@ -8,7 +8,7 @@ import { INK, J_MODE_COLOR, JournalRenderer, PAPER } from "./renderer-journal";
 import { sampleInputs } from "./sample";
 import { computeStats, fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
 import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
-import { airlineBadgeHtml } from "./airlines";
+import { airlineBadgeHtml, preloadAirlineLogos } from "./airlines";
 import { MODE_LABEL, MODES, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { downloadWorkbook } from "./workbook";
 
@@ -737,7 +737,7 @@ async function init() {
       document.fonts.load(f).catch(() => undefined)
     )
   );
-  const [m] = await Promise.all([loadMap(), fonts]);
+  const [m] = await Promise.all([loadMap(), fonts, preloadAirlineLogos()]);
   map = m;
   $("preview-loading").hidden = true;
   rebuild();
