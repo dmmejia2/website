@@ -1,7 +1,7 @@
 /** Version B page: "Travel Journal". Same data engine as Version A, different interface and video style. */
 import "./journal.css";
 import { geoNaturalEarth1, geoPath } from "d3-geo";
-import { buildTrip, importFile, type TripInput } from "./importer";
+import { buildTrip, importFile, withUniqueIds, type TripInput } from "./importer";
 import { airportOptions, describePlace, loadPlaces, resolvePlace } from "./places";
 import { loadMap, type CameraMode, type Length, type MapData } from "./renderer";
 import { INK, J_MODE_COLOR, JournalRenderer, PAPER } from "./renderer-journal";
@@ -128,7 +128,7 @@ async function handleFile(file: File) {
       const replace = !state.trips.length || confirm(`Replace your ${state.trips.length} trips? Cancel adds these to them.`);
       if (!replace) {
         frozen = null;
-        setTrips(session.trips, false);
+        setTrips(withUniqueIds(state.trips, session.trips), false);
         toast(`Added <b>${session.trips.length}</b> trips from <b>${esc(file.name)}</b>. The recap was recalculated because the lists were merged.`);
       } else {
         const kept = restoreSession(session);

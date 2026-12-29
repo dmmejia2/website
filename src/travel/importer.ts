@@ -213,7 +213,9 @@ export function parseMinutes(v: unknown): number | undefined {
   if (!s) return undefined;
   const hm = s.match(/^(-?)(\d+):(\d{2})$/);
   if (hm) return (hm[1] === "-" ? -1 : 1) * (+hm[2] * 60 + +hm[3]);
-  const n = Number(s.replace(/[^0-9.\-]/g, ""));
+  const digits = s.replace(/[^0-9.\-]/g, "");
+  if (!/\d/.test(digits)) return undefined;
+  const n = Number(digits);
   return Number.isFinite(n) ? Math.round(n) : undefined;
 }
 
@@ -277,12 +279,36 @@ const clip = (v: unknown, max: number) => {
 };
 const num = (v: unknown) => {
   if (v == null || v === "") return undefined;
-  const n = typeof v === "number" ? v : Number(String(v).replace(/[^0-9.\-]/g, ""));
+  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
+  const digits = String(v).replace(/[^0-9.\-]/g, "");
+  if (!/\d/.test(digits)) return undefined;
+  const n = Number(digits);
   return Number.isFinite(n) ? n : undefined;
 };
 
 let idCounter = 0;
 export const newId = () => `t${Date.now().toString(36)}${(idCounter++).toString(36)}`;
+
+/** Gives incoming trips fresh ids when they collide with trips already on the page. */
+export function withUniqueIds(existing: Trip[], incoming: Trip[]): Trip[] {
+  const taken = new Set(existing.map((t) => t.id));
+  return incoming.map((t) => {
+    let id = t.id;
+    while (taken.has(id)) id = newId();
+    taken.add(id);
+    return id === t.id ? t : { ...t, id };
+  });
+}
+
+const MAX_DISTANCE_MI = 100_000;
+const MAX_DURATION_MIN = 86_400;
+
+function realDay(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const [y, m, d] = date.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
 
 export interface TripInput {
   date: unknown;
@@ -383,7 +409,7 @@ function tidyNumber(carrier: string | undefined, number: string | undefined): st
 /** Build a Trip from loosely typed input. Throws an Error with a readable message on failure. */
 export function buildTrip(input: TripInput): Trip {
   const date = parseDate(input.date);
-  if (!date) throw new Error(`missing or unreadable date "${cellText(input.date)}"`);
+  if (!date || !realDay(date)) throw new Error(`missing or unreadable date "${cellText(input.date)}"`);
   const mode = parseMode(input.mode);
   const fromRaw = clip(input.from, 180);
   const toRaw = clip(input.to, 180);
@@ -394,11 +420,15 @@ export function buildTrip(input: TripInput): Trip {
   const to = resolvePlace(toRaw, num(input.toLat), num(input.toLon), mode === "flight");
   if (!to) throw new Error(`couldn't find "${toRaw}" — use an airport code, a city name, or add To Lat/Lon`);
 
+  for (const p of [from, to]) {
+    if (Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) throw new Error(`coordinates for "${p.code}" are out of range`);
+  }
   const gc = haversineMi(from.lat, from.lon, to.lat, to.lon);
   let distanceMi = num(input.distance);
   const distanceGiven = distanceMi != null && distanceMi > 0;
   if (distanceGiven && input.distanceKm) distanceMi = distanceMi! * 0.621371;
   if (!distanceGiven) distanceMi = estimateDistance(mode, gc);
+  if (distanceMi! > MAX_DISTANCE_MI) throw new Error(`distance ${Math.round(distanceMi!)} mi is too large`);
 
   const departTime = parseTime(input.gateDepart) ?? parseTime(input.schedDepart) ?? parseTime(input.takeoff) ?? parseTime(input.departTime);
   const arriveTime = parseTime(input.gateArrive) ?? parseTime(input.schedArrive) ?? parseTime(input.landing) ?? parseTime(input.arriveTime);
@@ -409,6 +439,7 @@ export function buildTrip(input: TripInput): Trip {
     durationMin = durationFromTimes(departTime, arriveTime, from.lon, to.lon, estimate);
   }
   durationMin ??= estimate;
+  if (durationMin > MAX_DURATION_MIN) throw new Error(`duration of ${durationMin} minutes is too long`);
 
   const opt = (v: unknown, max = 120) => clip(v, max) || undefined;
   const carrier = tidyCarrier(opt(input.carrier));
@@ -451,6 +482,20 @@ const MINUTE_FIELDS = [
   "delaySecurityMin",
   "delayLateAircraftMin",
 ] as const;
+
+/** Same bounds the session file accepts, so every imported trip can be saved and restored. */
+const MINUTE_RANGE: Record<(typeof MINUTE_FIELDS)[number], [number, number]> = {
+  airborneMin: [0, 10_000],
+  taxiOutMin: [0, 1_440],
+  taxiInMin: [0, 1_440],
+  depDelayMin: [-10_080, 10_080],
+  arrDelayMin: [-10_080, 10_080],
+  delayCarrierMin: [0, 10_080],
+  delayWeatherMin: [0, 10_080],
+  delayNasMin: [0, 10_080],
+  delaySecurityMin: [0, 10_080],
+  delayLateAircraftMin: [0, 10_080],
+};
 
 interface Ops {
   vehicle?: string;
@@ -496,12 +541,16 @@ function readOps(input: Record<string, unknown>): Ops {
     millionMiler: positive(input.millionMiler, 10_000_000),
   };
   const distance = num(input.distance);
-  if (distance != null && distance > 0) ops.distanceMi = Math.round(input.distanceKm ? distance * 0.621371 : distance);
+  if (distance != null && distance > 0) {
+    const miles = Math.round(input.distanceKm ? distance * 0.621371 : distance);
+    if (miles <= MAX_DISTANCE_MI) ops.distanceMi = miles;
+  }
   const duration = parseDuration(input.duration);
-  if (duration != null) ops.durationMin = duration;
+  if (duration != null && duration <= MAX_DURATION_MIN) ops.durationMin = duration;
   for (const field of MINUTE_FIELDS) {
     const n = parseMinutes(input[field]);
-    if (n != null) ops[field] = n;
+    const [min, max] = MINUTE_RANGE[field];
+    if (n != null && n >= min && n <= max) ops[field] = n;
   }
   return ops;
 }
@@ -691,6 +740,7 @@ function mergeSheets(trips: Trip[], keys: string[][], grids: unknown[][][]): voi
     for (const key of keys[i] ?? []) if (!byKey.has(key)) byKey.set(key, trip);
   });
   for (const grid of grids) {
+    if (grid.length > MAX_GRID_ROWS) continue;
     const found = findHeader(grid);
     if (!found) continue;
     const fields = new Set(found.map.values());
@@ -728,8 +778,13 @@ async function readSheets(buf: ArrayBuffer): Promise<SheetGrid[]> {
     return wb.worksheets.map((ws) => {
       const rows: unknown[][] = [];
       ws.eachRow({ includeEmpty: true }, (row, rowNumber) => {
+        // One row past the limit is enough for gridToTrips to report an oversized sheet.
+        if (rowNumber > MAX_GRID_ROWS + 1) {
+          rows[MAX_GRID_ROWS] ??= [];
+          return;
+        }
         const vals = row.values as unknown[];
-        rows[rowNumber - 1] = vals.slice(1);
+        rows[rowNumber - 1] = vals.slice(1, MAX_COLS + 1);
       });
       for (let i = 0; i < rows.length; i++) rows[i] ??= [];
       return { name: ws.name, rows };

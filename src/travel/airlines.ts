@@ -90,7 +90,7 @@ export function airlineCode(carrier?: string): string | undefined {
   if (BY_CODE[upper]) return upper;
   if (upper.length === 2 && /^[A-Z0-9]{2}$/.test(upper)) return upper;
   const lower = raw.toLowerCase();
-  if (NAME_TO_CODE[lower]) return NAME_TO_CODE[lower];
+  if (Object.hasOwn(NAME_TO_CODE, lower)) return NAME_TO_CODE[lower];
   for (const [alias, code] of aliases) if (lower.includes(alias)) return code;
   return undefined;
 }

@@ -645,6 +645,14 @@ a {
   height: 14px;
   object-fit: contain;
 }
+/* A wide wordmark sits on its own line so the route codes keep clear of the distance. */
+.c-stub .codes:has(.c-air-word) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.c-stub .codes .c-air-word {
+  margin-right: 100%;
+}
 .c-stub .codes b {
   flex: 0 0 auto;
   white-space: nowrap;

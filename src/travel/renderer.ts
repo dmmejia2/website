@@ -1,5 +1,5 @@
 import { geoGraticule10, geoOrthographic, geoPath, geoRotation, type GeoPermissibleObjects } from "d3-geo";
-import { airlineAccent } from "./airlines";
+import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
 import { chapterEnabled, GLOBE_SLIDE_CHAPTER } from "./chapters";
 import { angularDeg, greatCircle } from "./geo";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
@@ -54,6 +54,10 @@ export interface RenderOptions {
   /** Chapter id → include. Omitted chapters follow the Length preset. */
   chapters?: Record<string, boolean>;
   showHeader?: boolean;
+  /** Show the boarding pass during the journey (default on). */
+  showPass?: boolean;
+  showLogos?: boolean;
+  showPhase?: boolean;
   showContrail?: boolean;
   showLabels?: boolean;
   showPastRoutes?: boolean;
@@ -1200,6 +1204,11 @@ export class WrapRenderer {
       const cur = isCurrent(p.code);
       if (this.opts.showLabels === false) continue;
       if (!cur && !showAllLabels) continue;
+      // Keep airport codes out of the bottom airline row and counters.
+      if (this.opts.hud !== "none" && this.opts.showHeader !== false) {
+        const floor = this.H - (this.tall ? 340 : this.H / this.W > 1.15 ? 250 : 210) * (this.W / 1080);
+        if (pt[1] > floor) continue;
+      }
       const size = (cur ? 34 : 24) * s;
       ctx.font = font(cur ? 800 : 600, size);
       const w = ctx.measureText(p.code).width;
@@ -1339,6 +1348,9 @@ export class WrapRenderer {
     const pad = 64 * s;
     const inOverview = local >= this.journeyLegTime;
     const multiYear = this.stats.label.length > 4;
+    const showLogos = this.opts.showLogos !== false;
+    const airline = !inOverview && leg?.trip.mode === "flight" ? leg.trip.carrier?.trim() : "";
+    const showAirline = !!airline;
 
     // Top gradient for legibility.
     const g = ctx.createLinearGradient(0, 0, 0, this.H * (this.tall ? 0.3 : 0.38));
@@ -1346,11 +1358,11 @@ export class WrapRenderer {
     g.addColorStop(1, "rgba(6,10,28,0)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, this.H * (this.tall ? 0.3 : 0.38));
-    const g2 = ctx.createLinearGradient(0, this.H, 0, this.H * (this.tall ? 0.76 : 0.7));
-    g2.addColorStop(0, "rgba(6,10,28,0.95)");
+    const g2 = ctx.createLinearGradient(0, this.H, 0, this.H * (this.tall ? 0.7 : 0.62));
+    g2.addColorStop(0, "rgba(6,10,28,0.96)");
     g2.addColorStop(1, "rgba(6,10,28,0)");
     ctx.fillStyle = g2;
-    ctx.fillRect(0, this.H * (this.tall ? 0.76 : 0.7), W, this.H);
+    ctx.fillRect(0, this.H * (this.tall ? 0.7 : 0.62), W, this.H);
 
     const top = this.tall ? 150 * s : 90 * s;
     drawText(ctx, `${this.stats.label} IN TRAVEL`, pad, top, { size: 30 * s, weight: 700, color: "rgba(255,255,255,0.6)", spacing: 4 * s });
@@ -1367,9 +1379,8 @@ export class WrapRenderer {
       drawText(ctx, route, pad, top + 160 * s, { size: 72 * s, weight: 900, color: MODE_COLOR[t.mode], maxW: W - pad * 2 });
       const cities = `${t.from.city} to ${t.to.city}`;
       drawText(ctx, cities, pad, top + 214 * s, { size: 34 * s, weight: 500, color: "rgba(255,255,255,0.85)", maxW: W - pad * 2 });
-      const phase = t.mode === "flight" ? FLIGHT_PHASE_LABEL[phaseFromProgress(q)] : "";
+      const phase = t.mode === "flight" && this.opts.showPhase !== false ? FLIGHT_PHASE_LABEL[phaseFromProgress(q)] : "";
       const detail = [MODE_LABEL[t.mode], t.number ?? t.carrier, phase, `${fmtInt(dist(t.distanceMi))} ${unitWords().short}`].filter(Boolean).join("  ·  ");
-      // Chip.
       ctx.font = font(700, 28 * s);
       const cw = Math.min(W - pad * 2, ctx.measureText(detail).width + 40 * s);
       ctx.save();
@@ -1380,7 +1391,6 @@ export class WrapRenderer {
       drawText(ctx, detail, pad + 20 * s, top + 276 * s, { size: 28 * s, weight: 700, maxW: cw - 40 * s });
     }
 
-    // Counters.
     const legsDone = inOverview ? this.legs.length : legIdx + (q >= 0.999 ? 1 : 0);
     const miles = inOverview ? this.stats.miles : (leg?.milesBefore ?? 0) + (leg ? leg.trip.distanceMi * q : 0);
     const countries = inOverview ? this.finalCountries : legIdx > 0 ? this.legs[legIdx - 1].countriesAfter : 1;
@@ -1389,14 +1399,26 @@ export class WrapRenderer {
       { label: "LEGS", value: fmtInt(legsDone) },
       { label: "COUNTRIES", value: fmtInt(Math.max(1, countries)) },
     ];
-    const y = this.H - (this.tall ? 210 : 70) * s;
+    const feed = this.H / this.W > 1.15;
+    const y = this.H - (this.tall ? 210 : feed ? 136 : 124) * s;
+    if (showAirline && airline) {
+      const logoSize = (this.tall ? 72 : 48) * s;
+      const logoW = showLogos ? airlineLogoWidth(airline, logoSize) : 0;
+      const rowY = y - (this.tall ? 112 : 108) * s;
+      if (logoW) drawAirlineLogo(ctx, airline, pad + logoW / 2, rowY, logoSize);
+      drawText(ctx, airline, pad + (logoW ? logoW + 18 * s : 0), rowY + 10 * s, {
+        size: (this.tall ? 36 : 28) * s,
+        weight: 800,
+        maxW: W - pad * 2 - (logoW ? logoW + 18 * s : 0),
+      });
+    }
     const colW = (W - pad * 2) / 3;
+    const valueSize = (this.tall ? 64 : 48) * s;
     cols.forEach((c, i) => {
       const x = pad + colW * i;
-      drawText(ctx, c.value, x, y, { size: 64 * s, weight: 900, maxW: colW - 16 * s });
+      drawText(ctx, c.value, x, y, { size: valueSize, weight: 900, maxW: colW - 16 * s });
       drawText(ctx, c.label, x, y + 40 * s, { size: 24 * s, weight: 700, color: "rgba(255,255,255,0.6)", spacing: 3 * s });
     });
-    // Progress bar.
     const prog = clamp(local / (this.journeyLegTime + this.overviewDur));
     ctx.fillStyle = "rgba(255,255,255,0.15)";
     ctx.fillRect(pad, y + 70 * s, W - pad * 2, 6 * s);
@@ -1483,24 +1505,45 @@ export class WrapRenderer {
   private drawSlide(ctx: CanvasRenderingContext2D, sl: Slide, local: number, dur: number) {
     const s = this.W / 1080;
     const { W, H } = this;
-    const g = ctx.createLinearGradient(0, 0, W * 0.4, H);
-    g.addColorStop(0, sl.colors[0]);
-    g.addColorStop(1, sl.colors[1]);
-    ctx.fillStyle = g;
+    const accent = sl.colors[0];
+    const ink = "#F7FBFF";
+
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#10182E");
+    bg.addColorStop(0.55, "#080D1C");
+    bg.addColorStop(1, "#060A16");
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    // Floating shapes.
+    const glow = ctx.createRadialGradient(W * 0.18, H * 0.16, 40 * s, W * 0.22, H * 0.2, W * 0.85);
+    glow.addColorStop(0, accent);
+    glow.addColorStop(1, "rgba(6,10,22,0)");
+    ctx.save();
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+    const glow2 = ctx.createRadialGradient(W * 0.92, H * 0.88, 20 * s, W * 0.86, H * 0.82, W * 0.7);
+    glow2.addColorStop(0, sl.colors[1]);
+    glow2.addColorStop(1, "rgba(6,10,22,0)");
+    ctx.save();
+    ctx.globalAlpha = 0.38;
+    ctx.fillStyle = glow2;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    // Quiet orbit rings, kept behind the type.
     ctx.save();
     const rnd = seeded(sl.id.length * 97 + sl.id.charCodeAt(0));
-    for (let i = 0; i < 4; i++) {
-      const bx = rnd() * W;
-      const by = rnd() * H;
-      const br = (160 + rnd() * 320) * s;
-      ctx.globalAlpha = 0.12;
-      ctx.strokeStyle = sl.ink;
-      ctx.lineWidth = (10 + rnd() * 30) * s;
+    for (let i = 0; i < 3; i++) {
+      const bx = W * (0.62 + rnd() * 0.3);
+      const by = H * (0.18 + rnd() * 0.28);
+      const br = (180 + rnd() * 220) * s;
+      ctx.globalAlpha = 0.16;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2 * s;
       ctx.beginPath();
-      ctx.arc(bx + Math.sin(local * 0.6 + i) * 40 * s, by + Math.cos(local * 0.5 + i) * 40 * s, br, 0, Math.PI * 2);
+      ctx.arc(bx + Math.sin(local * 0.35 + i) * 16 * s, by + Math.cos(local * 0.28 + i) * 16 * s, br, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
@@ -1509,51 +1552,90 @@ export class WrapRenderer {
     const maxW = W - pad * 2;
     const a = (delay: number) => easeOut(clamp((local - delay) / 0.5));
     const rise = (delay: number) => (1 - a(delay)) * 40 * s;
-    const centerY = this.tall ? H * 0.42 : H * 0.44;
+    const centerY = this.tall ? H * 0.4 : H * 0.42;
 
-    drawText(ctx, sl.kicker.toUpperCase(), pad, centerY - 230 * s + rise(0.1), {
-      size: 40 * s,
+    ctx.save();
+    ctx.globalAlpha = a(0.08);
+    ctx.fillStyle = accent;
+    ctx.fillRect(pad, centerY - 268 * s + rise(0.08), 72 * s, 6 * s);
+    ctx.restore();
+    drawText(ctx, sl.kicker.toUpperCase(), pad, centerY - 220 * s + rise(0.1), {
+      size: 34 * s,
       weight: 800,
-      color: sl.ink,
-      alpha: a(0.1) * 0.85,
+      color: accent,
+      alpha: a(0.1),
       spacing: 4 * s,
       maxW,
     });
 
     let bigText = sl.big;
     if (sl.count) bigText = sl.count.fmt(sl.count.value * easeOut(clamp((local - 0.2) / 1.1)));
-    const bigSize = fitFont(ctx, sl.big, 900, (sl.big.length <= 6 ? 260 : 190) * s, maxW);
+    const carrierLogo = sl.id === "carrier" && this.opts.showLogos !== false;
+    const logoH = 112 * s;
+    const logoW = carrierLogo ? airlineLogoWidth(sl.big, logoH) : 0;
+    const nameX = carrierLogo ? pad + logoW + 28 * s : pad;
+    const bigSize = fitFont(ctx, sl.big, 900, (sl.big.length <= 6 ? 240 : carrierLogo ? 92 : 168) * s, W - nameX - pad);
     const pop = easeOutBack(clamp((local - 0.2) / 0.6));
+    if (carrierLogo) {
+      ctx.save();
+      ctx.globalAlpha = clamp(pop);
+      ctx.translate(pad + logoW / 2, centerY - 24 * s);
+      ctx.scale(0.88 + 0.12 * pop, 0.88 + 0.12 * pop);
+      drawAirlineLogo(ctx, sl.big, 0, 0, logoH);
+      ctx.restore();
+    }
     ctx.save();
-    ctx.translate(pad, centerY);
+    ctx.translate(nameX, centerY);
     ctx.scale(0.85 + 0.15 * pop, 0.85 + 0.15 * pop);
     ctx.globalAlpha = clamp(pop);
-    drawText(ctx, bigText, 0, 0, { size: bigSize, weight: 900, color: sl.ink });
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 28 * s;
+    drawText(ctx, bigText, 0, 0, { size: bigSize, weight: 900, color: ink });
     ctx.restore();
 
-    drawText(ctx, sl.sub, pad, centerY + 90 * s + rise(0.45), { size: 64 * s, weight: 800, color: sl.ink, alpha: a(0.45), maxW });
-    if (sl.sub2) drawText(ctx, sl.sub2, pad, centerY + 160 * s + rise(0.6), { size: 38 * s, weight: 500, color: sl.ink, alpha: a(0.6) * 0.9, maxW });
+    drawText(ctx, sl.sub, carrierLogo ? nameX : pad, centerY + 86 * s + rise(0.45), { size: carrierLogo ? 48 * s : 56 * s, weight: 800, color: ink, alpha: a(0.45), maxW: W - (carrierLogo ? nameX : pad) - pad });
+    if (sl.sub2) drawText(ctx, sl.sub2, carrierLogo ? nameX : pad, centerY + 148 * s + rise(0.6), { size: 34 * s, weight: 500, color: "rgba(247,251,255,0.78)", alpha: a(0.6), maxW: W - (carrierLogo ? nameX : pad) - pad });
 
-    let y = centerY + (sl.sub2 ? 260 : 200) * s;
+    let y = centerY + (sl.sub2 ? 230 : 180) * s;
     if (sl.list?.length) {
       sl.list.forEach((row, i) => {
         const d = 0.8 + i * 0.12;
         const al = a(d);
+        const rowY = y + rise(d);
         ctx.save();
         ctx.globalAlpha = al;
-        roundRect(ctx, pad, y + rise(d), maxW, 84 * s, 22 * s);
-        ctx.fillStyle = sl.ink === "#fff" ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.1)";
+        roundRect(ctx, pad, rowY, maxW, 88 * s, 22 * s);
+        ctx.fillStyle = "rgba(255,255,255,0.07)";
         ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.12)";
+        ctx.lineWidth = 1.5 * s;
+        ctx.stroke();
         if (row.frac != null) {
-          roundRect(ctx, pad, y + rise(d), Math.max(44 * s, maxW * row.frac * easeOut(clamp((local - d) / 0.8))), 84 * s, 22 * s);
-          ctx.fillStyle = row.color ?? "rgba(255,255,255,0.3)";
-          ctx.globalAlpha = al * 0.45;
+          roundRect(ctx, pad, rowY, Math.max(44 * s, maxW * row.frac * easeOut(clamp((local - d) / 0.8))), 88 * s, 22 * s);
+          ctx.fillStyle = row.color ?? accent;
+          ctx.globalAlpha = al * 0.28;
           ctx.fill();
         }
         ctx.restore();
-        drawText(ctx, row.label, pad + 28 * s, y + 54 * s + rise(d), { size: 32 * s, weight: 600, color: sl.ink, alpha: al, maxW: maxW * 0.68 });
-        drawText(ctx, row.value, pad + maxW - 28 * s, y + 54 * s + rise(d), { size: 36 * s, weight: 800, color: sl.ink, alpha: al, align: "right", maxW: maxW * 0.3 });
-        y += 100 * s;
+        ctx.save();
+        ctx.globalAlpha = al;
+        roundRect(ctx, pad, rowY + 18 * s, 6 * s, 52 * s, 3 * s);
+        ctx.fillStyle = row.color ?? accent;
+        ctx.fill();
+        ctx.restore();
+        const rowLogo = sl.id === "carrier" && this.opts.showLogos !== false;
+        const rowLogoH = 48 * s;
+        const rowLogoW = rowLogo ? airlineLogoWidth(row.label, rowLogoH) : 0;
+        if (rowLogo) {
+          ctx.save();
+          ctx.globalAlpha = al;
+          drawAirlineLogo(ctx, row.label, pad + 28 * s + rowLogoW / 2, rowY + 44 * s, rowLogoH);
+          ctx.restore();
+        }
+        const labelX = pad + 28 * s + rowLogoW + (rowLogoW ? 16 * s : 0);
+        drawText(ctx, row.label, labelX, rowY + 56 * s, { size: 32 * s, weight: 600, color: ink, alpha: al, maxW: maxW * 0.66 - rowLogoW });
+        drawText(ctx, row.value, pad + maxW - 28 * s, rowY + 56 * s, { size: 36 * s, weight: 800, color: ink, alpha: al, align: "right", maxW: maxW * 0.3 });
+        y += 104 * s;
       });
     }
     if (sl.chips?.length) {
@@ -1561,47 +1643,52 @@ export class WrapRenderer {
       let row = 0;
       sl.chips.slice(0, 14).forEach((c, i) => {
         const d = 0.8 + i * 0.08;
-        ctx.font = font(700, 32 * s);
-        const w = ctx.measureText(c).width + 48 * s;
+        ctx.font = font(700, 30 * s);
+        const w = ctx.measureText(c).width + 44 * s;
         if (x + w > pad + maxW) {
           x = pad;
           row++;
         }
-        const cy = y + row * 76 * s + rise(d);
+        const cy = y + row * 74 * s + rise(d);
         ctx.save();
         ctx.globalAlpha = a(d);
-        roundRect(ctx, x, cy, w, 60 * s, 30 * s);
-        ctx.fillStyle = sl.ink === "#fff" ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.12)";
+        roundRect(ctx, x, cy, w, 58 * s, 29 * s);
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
         ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.16)";
+        ctx.lineWidth = 1.5 * s;
+        ctx.stroke();
         ctx.restore();
-        drawText(ctx, c, x + 24 * s, cy + 42 * s, { size: 32 * s, weight: 700, color: sl.ink, alpha: a(d) });
+        drawText(ctx, c, x + 22 * s, cy + 40 * s, { size: 30 * s, weight: 700, color: ink, alpha: a(d) });
         x += w + 14 * s;
       });
     }
     if (sl.bars?.length) {
       const max = Math.max(...sl.bars.map((b) => b.value), 1);
-      const bh = (this.tall ? 360 : 220) * s;
+      const bh = (this.tall ? 340 : 210) * s;
       const gap = 12 * s;
       const bw = (maxW - gap * (sl.bars.length - 1)) / sl.bars.length;
+      // Baseline so the quiet months still read as a chart.
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(pad, y + bh, maxW, 2 * s);
       sl.bars.forEach((b, i) => {
         const grow = easeOut(clamp((local - 0.7 - i * 0.05) / 0.7));
-        const h = Math.max(6 * s, (b.value / max) * bh * grow);
+        const h = Math.max(8 * s, (b.value / max) * bh * grow);
         const x = pad + i * (bw + gap);
         ctx.save();
-        roundRect(ctx, x, y + bh - h, bw, h, Math.min(12 * s, bw / 2));
-        ctx.fillStyle = b.highlight ? sl.ink : sl.ink === "#fff" ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.2)";
+        roundRect(ctx, x, y + bh - h, bw, h, Math.min(10 * s, bw / 2));
+        ctx.fillStyle = b.highlight ? accent : "rgba(255,255,255,0.22)";
         ctx.fill();
         ctx.restore();
-        drawText(ctx, b.label, x + bw / 2, y + bh + 44 * s, { size: 28 * s, weight: 700, color: sl.ink, align: "center", alpha: 0.85 });
+        drawText(ctx, b.label, x + bw / 2, y + bh + 42 * s, { size: 26 * s, weight: 700, color: ink, align: "center", alpha: 0.8 });
       });
     }
 
-    // Story-style progress ticks.
-    drawText(ctx, "TRAVEL WRAP-UP", pad, H - 70 * s, { size: 26 * s, weight: 800, color: sl.ink, alpha: 0.6, spacing: 4 * s });
-    ctx.fillStyle = sl.ink === "#fff" ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.2)";
-    ctx.fillRect(pad, H - 50 * s, maxW, 5 * s);
-    ctx.fillStyle = sl.ink;
-    ctx.fillRect(pad, H - 50 * s, maxW * clamp(local / dur), 5 * s);
+    drawText(ctx, "TRAVEL WRAP-UP", pad, H - 70 * s, { size: 24 * s, weight: 800, color: "rgba(247,251,255,0.55)", spacing: 4 * s });
+    ctx.fillStyle = "rgba(255,255,255,0.16)";
+    ctx.fillRect(pad, H - 50 * s, maxW, 4 * s);
+    ctx.fillStyle = accent;
+    ctx.fillRect(pad, H - 50 * s, maxW * clamp(local / dur), 4 * s);
   }
 
   /* ---------------- Outro ---------------- */
@@ -1668,11 +1755,13 @@ export class WrapRenderer {
       ctx.save();
       ctx.globalAlpha = al;
       roundRect(ctx, x, cy, cw, ch, 26 * s);
-      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      ctx.fillStyle = "rgba(255,255,255,0.07)";
       ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.strokeStyle = "rgba(124,240,255,0.22)";
       ctx.lineWidth = 2 * s;
       ctx.stroke();
+      ctx.fillStyle = "#7CF0FF";
+      ctx.fillRect(x + 22 * s, cy, cw - 44 * s, 3 * s);
       ctx.restore();
       drawText(ctx, c.v, x + cw / 2, cy + ch * 0.55, { size: Math.min(58 * s, ch * 0.38), weight: 900, align: "center", maxW: cw - 30 * s, alpha: al });
       drawText(ctx, c.k.toUpperCase(), x + cw / 2, cy + ch * 0.55 + 46 * s, { size: 22 * s, weight: 700, align: "center", color: "rgba(255,255,255,0.6)", alpha: al, spacing: 3 * s });
