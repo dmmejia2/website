@@ -357,7 +357,7 @@
         <section class="c-tab-panel" data-panel="video" role="tabpanel" hidden>
           <div class="c-custom-cols">
             <div>
-              <h4>Chapters in the Fusion video</h4>
+              <h4>Chapters in the video</h4>
               <div class="c-tool-group">
                 <span>Start from</span>
                 <button type="button" data-preset="short">Short</button>
@@ -372,9 +372,16 @@
             <div>
               <h4>Text &amp; overlays</h4>
               <label class="c-field"><span>Intro title (under the year)</span><input id="opt-tagline" maxlength="40" placeholder="Year in travel" /></label>
-              <label class="c-check"><input type="checkbox" id="opt-showpass" checked /> Boarding pass during the journey</label>
-              <label class="c-check"><input type="checkbox" id="opt-showheader" checked /> Date, leg and distance header</label>
-              <p class="c-hint">Format, length, plane speed, camera and video style are in the Edition panel next to the preview.</p>
+              <div class="c-checks" id="overlay-list">
+                <label class="c-check"><input type="checkbox" id="opt-showpass" checked /> Boarding pass during the journey</label>
+                <label class="c-check"><input type="checkbox" id="opt-showheader" checked /> Date, leg and distance header</label>
+                <label class="c-check"><input type="checkbox" id="opt-showlogos" checked /> Airline logos on flight tickets</label>
+                <label class="c-check"><input type="checkbox" id="opt-showphase" checked /> Climb, cruise and descent label</label>
+                <label class="c-check"><input type="checkbox" id="opt-showcontrail" checked /> Contrail behind the plane</label>
+                <label class="c-check"><input type="checkbox" id="opt-showlabels" checked /> Airport codes on the map</label>
+                <label class="c-check"><input type="checkbox" id="opt-showpast" checked /> Routes already flown</label>
+              </div>
+              <p class="c-hint">Unchecked chapters and overlays are left out of Fusion, Globe and Journal. Format, length, plane speed, camera and video style stay in the Edition panel.</p>
             </div>
           </div>
         </section>

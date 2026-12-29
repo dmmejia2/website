@@ -3,7 +3,8 @@
  * passport stamps, a split-flap departure board, a receipt of fast facts and a luggage tag.
  */
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
-import { airlineAccent, drawAirlineLogo } from "./airlines";
+import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
+import { chapterEnabled } from "./chapters";
 import { drawAirliner, flightAlong, flightLift, ICONS, type CameraMode, type Length, type MapData } from "./renderer";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
@@ -15,6 +16,13 @@ export interface JournalOptions {
   name: string;
   pace: number;
   camera?: CameraMode;
+  chapters?: Record<string, boolean>;
+  showPass?: boolean;
+  showHeader?: boolean;
+  showLogos?: boolean;
+  showPhase?: boolean;
+  showLabels?: boolean;
+  showPastRoutes?: boolean;
 }
 
 export const PAPER = "#F2EADA";
@@ -394,19 +402,21 @@ export class JournalRenderer {
     const list: Omit<Chapter, "start">[] = [];
     const add = (label: string, dur: number, draw: Chapter["draw"]) => list.push({ label, dur, draw });
 
-    add("Cover", 3, (c, t, d) => this.drawCover(c, t, d));
-    if (this.legs.length) add("Journey", this.legTime + this.overviewDur, (c, t) => this.drawJourney(c, t));
-    add("Distance", slideDur, (c, t, d) => this.slideOdometer(c, t, d));
-    if (L !== "short") add("Time", slideDur, (c, t, d) => this.slideTickets(c, t, d));
-    add("Passport", slideDur + 0.4, (c, t, d) => this.slidePassport(c, t, d));
-    if (st.topAirports.length || st.places.length) add("Departures", slideDur + 0.3, (c, t, d) => this.slideBoard(c, t, d));
-    if (st.topRoute && L !== "short") add("Route", slideDur, (c, t, d) => this.slideRoute(c, t, d));
-    if (st.longest && L !== "short") add("Longest", slideDur, (c, t, d) => this.slideLongest(c, t, d));
-    if (st.busiestMonth && L !== "short") add("Calendar", slideDur, (c, t, d) => this.slideCalendar(c, t, d));
-    if (L === "long" && st.extremes && st.home) add("Compass", slideDur, (c, t, d) => this.slideCompass(c, t, d));
-    if (L === "long") add("Receipt", slideDur + 0.8, (c, t, d) => this.slideReceipt(c, t, d));
-    add("Persona", slideDur, (c, t, d) => this.slideTag(c, t, d));
-    add("Passport page", 5, (c, t) => this.drawOutro(c, t));
+    const on = (id: string) => chapterEnabled(id, L, this.opts.chapters);
+    if (on("intro")) add("Cover", 3, (c, t, d) => this.drawCover(c, t, d));
+    if (this.legs.length && on("journey")) add("Journey", this.legTime + this.overviewDur, (c, t) => this.drawJourney(c, t));
+    if (on("distance")) add("Distance", slideDur, (c, t, d) => this.slideOdometer(c, t, d));
+    if (on("time")) add("Time", slideDur, (c, t, d) => this.slideTickets(c, t, d));
+    if (on("passport")) add("Passport", slideDur + 0.4, (c, t, d) => this.slidePassport(c, t, d));
+    if (on("departures") && (st.topAirports.length || st.places.length)) add("Departures", slideDur + 0.3, (c, t, d) => this.slideBoard(c, t, d));
+    if (on("route") && st.topRoute) add("Route", slideDur, (c, t, d) => this.slideRoute(c, t, d));
+    if (on("longest") && st.longest) add("Longest", slideDur, (c, t, d) => this.slideLongest(c, t, d));
+    if (on("calendar") && st.busiestMonth) add("Calendar", slideDur, (c, t, d) => this.slideCalendar(c, t, d));
+    if (on("compass") && st.extremes && st.home) add("Compass", slideDur, (c, t, d) => this.slideCompass(c, t, d));
+    if (on("facts")) add("Receipt", slideDur + 0.8, (c, t, d) => this.slideReceipt(c, t, d));
+    if (on("persona")) add("Persona", slideDur, (c, t, d) => this.slideTag(c, t, d));
+    if (on("passport_page") || on("summary")) add("Passport page", 5, (c, t) => this.drawOutro(c, t));
+    if (!list.length) add("Passport page", 5, (c, t) => this.drawOutro(c, t));
 
     let t = 0;
     this.chaptersList = list.map((c) => {
@@ -682,9 +692,11 @@ export class JournalRenderer {
     ctx.lineWidth = (1.5 * s) / k;
     ctx.stroke(this.base.sphere);
 
-    for (let j = 0; j < Math.min(i, this.legs.length); j++) {
-      const l = this.legs[j];
-      this.strokeLeg(ctx, cam, l, 1, J_MODE_COLOR[l.trip.mode], 3.5 * s, overview ? 0.9 : 0.6, l.trip.mode !== "flight");
+    if (this.opts.showPastRoutes !== false) {
+      for (let j = 0; j < Math.min(i, this.legs.length); j++) {
+        const l = this.legs[j];
+        this.strokeLeg(ctx, cam, l, 1, J_MODE_COLOR[l.trip.mode], 3.5 * s, overview ? 0.9 : 0.6, l.trip.mode !== "flight");
+      }
     }
     const leg = !overview ? this.legs[i] : undefined;
     if (leg) {
@@ -727,6 +739,7 @@ export class JournalRenderer {
       ctx.lineWidth = 3 * s;
       ctx.strokeStyle = INK;
       ctx.stroke();
+      if (this.opts.showLabels === false) continue;
       if (!isCur && !showAll) continue;
       const label = shortCode(p);
       const size = (isCur ? 34 : 24) * s;
@@ -770,9 +783,11 @@ export class JournalRenderer {
       }
     }
 
-    this.journeyHeader(ctx, local, leg, q, overview);
-    if (overview) this.summaryTicket(ctx, clamp((local - this.legTime) / 0.6));
-    else if (leg) this.boardingPass(ctx, leg, q, local - leg.start);
+    if (this.opts.showHeader !== false) this.journeyHeader(ctx, local, leg, q, overview);
+    if (this.opts.showPass !== false) {
+      if (overview) this.summaryTicket(ctx, clamp((local - this.legTime) / 0.6));
+      else if (leg) this.boardingPass(ctx, leg, q, local - leg.start);
+    }
   }
 
   private journeyHeader(ctx: CanvasRenderingContext2D, local: number, leg: Leg | undefined, q: number, overview: boolean) {
@@ -869,9 +884,13 @@ export class JournalRenderer {
       t.mode === "flight" ? "BOARDING PASS" : t.mode === "train" ? "RAIL TICKET" : t.mode === "bus" ? "BUS TICKET" : t.mode === "car" ? "ROAD TRIP" : t.mode === "boat" ? "FERRY TICKET" : "TRAVEL PASS";
     const bandText = band * 0.62;
     const logoSize = band * 0.7;
-    if (t.mode === "flight") {
-      drawAirlineLogo(ctx, t.carrier, x + 22 * s + logoSize / 2, y + band / 2, logoSize);
-      txt(ctx, kind, x + 36 * s + logoSize, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
+    if (t.mode === "flight" && this.opts.showLogos !== false) {
+      const logoW = airlineLogoWidth(t.carrier, logoSize);
+      drawAirlineLogo(ctx, t.carrier, x + 18 * s + logoW / 2, y + band / 2, logoSize);
+      txt(ctx, kind, x + 28 * s + logoW, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s, maxW: perfX - x - logoW - 90 * s });
+    } else if (t.mode === "flight") {
+      drawIcon(ctx, t.mode, x + 30 * s + bandText * 0.5, y + band / 2, bandText * 1.05, CARD, Math.PI / 2);
+      txt(ctx, kind, x + 50 * s + bandText, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
     } else {
       drawIcon(ctx, t.mode, x + 30 * s + bandText * 0.5, y + band / 2, bandText * 1.05, CARD, 0);
       txt(ctx, kind, x + 50 * s + bandText, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
