@@ -5,10 +5,12 @@ import { buildTrip, importFile, type TripInput } from "./importer";
 import { airportOptions, describePlace, loadPlaces, resolvePlace } from "./places";
 import { loadMap, MODE_COLOR, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { FusionRenderer, FUSION_CHAPTERS } from "./renderer-c";
-import { DEFAULT_CARDS, DEFAULT_RECEIPT, FACT_GROUPS, FACTS, resolveFacts } from "./facts";
+import { DEFAULT_CARDS, DEFAULT_RECEIPT, FACT_GROUPS, FACTS, FACTS_BY_ID, resolveFacts } from "./facts";
 import { JournalRenderer } from "./renderer-journal";
 import { sampleInputs } from "./sample";
 import { computeStats, dist, fmtDate, fmtDist, fmtHours, fmtInt, MONTHS, setUnits, unitWords, type Units, type WrapStats } from "./stats";
+import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
+import { airlineBadgeHtml } from "./airlines";
 import { MODE_LABEL, MODES, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { COLUMNS, downloadWorkbook } from "./workbook";
 
@@ -27,11 +29,7 @@ interface VideoRenderer {
 }
 type Style = "fusion" | "globe" | "journal";
 
-const STORE_KEY = "travel-wrapup-c:trips";
-const KEEP_KEY = "travel-wrapup-c:keep";
-const PREFS_KEY = "travel-wrapup-c:prefs";
-
-/* ---------------- Customization (remembered in this browser) ---------------- */
+/* ---------------- Customization (this visit only — download a session file to keep it) ---------------- */
 
 const RECAP_SECTIONS: [string, string][] = [
   ["persona", "Travel personality banner"],
@@ -85,36 +83,6 @@ const defaultPrefs = (): Prefs => ({
 
 let prefs: Prefs = defaultPrefs();
 
-function loadPrefs() {
-  try {
-    const raw = localStorage.getItem(PREFS_KEY);
-    if (raw) prefs = { ...defaultPrefs(), ...(JSON.parse(raw) as Partial<Prefs>) };
-  } catch {
-    prefs = defaultPrefs();
-  }
-  if (prefs.name != null) state.name = prefs.name;
-  if (prefs.size) state.size = prefs.size;
-  if (prefs.length) state.length = prefs.length;
-  if (prefs.pace) state.pace = prefs.pace;
-  if (prefs.camera) state.camera = prefs.camera;
-  if (prefs.style) state.style = prefs.style;
-  setUnits(prefs.units);
-}
-
-function savePrefs() {
-  prefs.name = state.name;
-  prefs.size = state.size;
-  prefs.length = state.length;
-  prefs.pace = state.pace;
-  prefs.camera = state.camera;
-  prefs.style = state.style;
-  try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    /* storage unavailable: settings last for this visit only */
-  }
-}
-
 /** Reflect state in the Edition chips (after restoring saved settings). */
 function syncEditionControls() {
   const press = (id: string, v: string) =>
@@ -140,7 +108,6 @@ const state = {
   camera: "route" as CameraMode,
   modeFilter: "all" as Mode | "all",
   search: "",
-  keep: false,
   style: "fusion" as Style,
   view: "tickets" as "tickets" | "table",
 };
@@ -153,27 +120,101 @@ let playhead = 0;
 let lastTick = 0;
 let exportAbort: AbortController | null = null;
 let touched = false;
+let lastChapter = -1;
+const isMobile = () => window.matchMedia("(max-width: 760px)").matches;
 
-/* ---------------- Storage (opt-in) ---------------- */
-
-function persist() {
-  try {
-    if (state.keep) localStorage.setItem(STORE_KEY, JSON.stringify(state.trips));
-  } catch {
-    /* storage unavailable: nothing to do */
-  }
+/** Edition settings fold away on phones so the preview and Download stay close together. */
+function wireEditionToggle() {
+  const card = $("edition");
+  const btn = $<HTMLButtonElement>("edition-toggle");
+  const set = (open: boolean) => {
+    card.classList.toggle("is-collapsed", !open);
+    btn.setAttribute("aria-expanded", String(open));
+    btn.textContent = open ? "Hide settings" : "Show settings";
+  };
+  set(!isMobile());
+  btn.addEventListener("click", () => set(card.classList.contains("is-collapsed")));
 }
 
-function restore(): Trip[] {
-  try {
-    state.keep = localStorage.getItem(KEEP_KEY) === "1";
-    if (!state.keep) return [];
-    const raw = localStorage.getItem(STORE_KEY);
-    const trips = raw ? (JSON.parse(raw) as Trip[]) : [];
-    return Array.isArray(trips) ? trips.filter((t) => t && t.from && t.to && t.date) : [];
-  } catch {
-    return [];
+/** Saved recap from a session file. Used instead of computeStats while the view still matches. */
+let frozen: FrozenRecap | null = null;
+
+function excludedModes(): Mode[] {
+  return MODES.filter((m) => prefs.modes[m] === false);
+}
+
+function editionSettings(): SnapshotSettings {
+  return {
+    page: "c",
+    year: state.year,
+    name: state.name,
+    size: state.size,
+    length: state.length,
+    pace: state.pace,
+    camera: state.camera,
+    modeFilter: state.modeFilter,
+    style: state.style,
+    view: state.view,
+    sort: prefs.sort,
+    receipt: [...prefs.receipt],
+    cards: [...prefs.cards],
+    chapters: prefs.chapters ? { ...prefs.chapters } : null,
+    sections: { ...prefs.sections },
+    modes: { ...prefs.modes },
+    home: prefs.home,
+    units: prefs.units,
+    tagline: prefs.tagline,
+    showPass: prefs.showPass,
+    showHeader: prefs.showHeader,
+  };
+}
+
+function applyEdition(s: SnapshotSettings) {
+  state.year = s.year;
+  state.name = s.name;
+  state.size = s.size;
+  state.length = s.length;
+  state.pace = s.pace;
+  state.camera = s.camera;
+  state.modeFilter = s.modeFilter;
+  if (s.style) state.style = s.style;
+  if (s.view) state.view = s.view;
+  if (s.sort) prefs.sort = s.sort;
+  if (s.units) prefs.units = s.units;
+  if (s.tagline != null) prefs.tagline = s.tagline;
+  if (typeof s.showPass === "boolean") prefs.showPass = s.showPass;
+  if (typeof s.showHeader === "boolean") prefs.showHeader = s.showHeader;
+  if (s.home != null) prefs.home = s.home;
+  if (s.receipt) prefs.receipt = s.receipt.filter((id) => FACTS_BY_ID.has(id));
+  if (s.cards) prefs.cards = s.cards.filter((id) => FACTS_BY_ID.has(id));
+  if (s.chapters === null) prefs.chapters = null;
+  else if (s.chapters) {
+    const chapters: Record<string, boolean> = {};
+    for (const chapter of FUSION_CHAPTERS) {
+      if (typeof s.chapters[chapter.id] === "boolean") chapters[chapter.id] = s.chapters[chapter.id];
+    }
+    prefs.chapters = chapters;
   }
+  if (s.sections) {
+    for (const [id] of RECAP_SECTIONS) {
+      if (typeof s.sections[id] === "boolean") prefs.sections[id] = s.sections[id];
+    }
+  }
+  if (s.modes) {
+    prefs.modes = {};
+    for (const mode of MODES) {
+      if (typeof s.modes[mode] === "boolean") prefs.modes[mode] = s.modes[mode];
+    }
+  }
+  setUnits(prefs.units);
+}
+
+function restoreSession(parsed: ParsedSnapshot): boolean {
+  applyEdition(parsed.settings);
+  frozen = { key: scoredKey(parsed.scored), stats: parsed.stats };
+  setTrips(parsed.trips, true);
+  syncEditionControls();
+  return stats === parsed.stats;
 }
 
 /* ---------------- Toast ---------------- */
@@ -205,13 +246,29 @@ function setTrips(trips: Trip[], replace: boolean) {
   state.trips = (replace ? trips : [...state.trips, ...trips]).sort((a, b) => (a.date + (a.departTime ?? "")).localeCompare(b.date + (b.departTime ?? "")));
   const years = yearsOf(state.trips);
   if (state.year !== "all" && !years.includes(state.year)) state.year = years[years.length - 1] ?? "all";
-  persist();
   refresh();
 }
 
 async function handleFile(file: File) {
   toast(`Reading <b>${esc(file.name)}</b>…`, "ok", true);
   try {
+    const session = await readSnapshotFile(file);
+    if (session) {
+      const replace = !state.trips.length || confirm(`Replace your ${state.trips.length} trips? Cancel adds these to them.`);
+      if (!replace) {
+        frozen = null;
+        setTrips(session.trips, false);
+        toast(`Added <b>${session.trips.length}</b> trips from <b>${esc(file.name)}</b>. The recap was recalculated because the lists were merged.`);
+      } else {
+        const kept = restoreSession(session);
+        toast(
+          kept
+            ? `Restored <b>${session.trips.length}</b> trips from <b>${esc(file.name)}</b>. Places and recap numbers were kept as saved, so nothing was recalculated.`
+            : `Restored <b>${session.trips.length}</b> trips from <b>${esc(file.name)}</b>. Places were kept as saved. This view needed a fresh recap.`
+        );
+      }
+      return;
+    }
     await loadPlaces();
     const res = await importFile(file);
     if (!res.trips.length) {
@@ -362,7 +419,6 @@ function wireControls() {
     const del = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-del]")?.dataset.del;
     if (del) {
       state.trips = state.trips.filter((t) => t.id !== del);
-      persist();
       refresh();
       return;
     }
@@ -372,24 +428,27 @@ function wireControls() {
   });
   for (const id of ["btn-template", "btn-template-2"]) $(id).addEventListener("click", () => void downloadWorkbook(null, "travel-wrap-up-template.xlsx"));
   $("btn-export-trips").addEventListener("click", () => void downloadWorkbook(state.trips, `my-trips-${new Date().toISOString().slice(0, 10)}.xlsx`));
+  $("btn-session").addEventListener("click", () => {
+    if (!stats) {
+      toast("Turn a travel mode back on so the recap has numbers to save.", "warn");
+      return;
+    }
+    downloadSnapshot(
+      buildSnapshot({
+        settings: editionSettings(),
+        trips: state.trips,
+        scoredTrips: wrapTrips(),
+        stats,
+        home: prefs.home,
+        excludedModes: excludedModes(),
+      })
+    );
+  });
   $("btn-clear").addEventListener("click", () => {
     if (!confirm("Remove all trips from this page?")) return;
     state.trips = [];
-    persist();
+    frozen = null;
     refresh();
-  });
-  const keep = $<HTMLInputElement>("keep");
-  keep.checked = state.keep;
-  keep.addEventListener("change", () => {
-    state.keep = keep.checked;
-    try {
-      localStorage.setItem(KEEP_KEY, state.keep ? "1" : "0");
-      if (state.keep) persist();
-      else localStorage.removeItem(STORE_KEY);
-    } catch {
-      toast("This browser won't let the page store data.", "warn");
-    }
-    toast(state.keep ? "Trips will be remembered in this browser only." : "Trips won't be remembered after you leave.");
   });
 
   chips("year-seg", (v) => {
@@ -439,7 +498,6 @@ function wireControls() {
     const del = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-del]")?.dataset.del;
     if (del) {
       state.trips = state.trips.filter((t) => t.id !== del);
-      persist();
       refresh();
       return;
     }
@@ -499,17 +557,18 @@ function refresh() {
 const wrapTrips = () => filteredTrips().filter((t) => prefs.modes[t.mode] !== false);
 
 function rebuild() {
-  savePrefs();
   setUnits(prefs.units);
   const trips = wrapTrips();
   if (!trips.length) {
     renderer = null;
+    stats = null;
     setPlaying(false);
     return;
   }
   const years = yearsOf(trips);
   const label = years.length > 1 ? `${years[0]}–${years[years.length - 1]}` : years[0];
-  stats = computeStats(trips, label, { home: prefs.home || undefined });
+  const scored = { year: state.year, home: prefs.home, excludedModes: excludedModes(), tripIds: trips.map((t) => t.id) };
+  stats = matchesFrozen(frozen, scored) ? frozen.stats : computeStats(trips, label, { home: prefs.home || undefined });
   renderRecap(stats);
   if (!map) return;
   const opts = {
@@ -567,14 +626,14 @@ function renderLedger() {
   $("table-wrap").hidden = state.view !== "table";
   $("trip-rows").innerHTML = list
     .map(
-      (t) => `<tr data-id="${t.id}" class="${excluded(t)}" title="Jump the preview to this leg">
+      (t) => `<tr data-id="${esc(t.id)}" class="${excluded(t)}" title="Jump the preview to this leg">
         <td>${fmtDate(t.date, { month: "short", day: "numeric", year: "numeric" })}</td>
         <td><span class="c-mode-pill" style="--c:${MODE_COLOR[t.mode]}">${MODE_LABEL[t.mode]}</span></td>
         <td><b>${esc(shortCode(t.from))}</b> → <b>${esc(shortCode(t.to))}</b><div class="muted">${esc(t.from.city)} → ${esc(t.to.city)}</div></td>
         <td>${esc([t.carrier, t.number].filter(Boolean).join(" · "))}</td>
         <td class="num">${fmtInt(dist(t.distanceMi))}${t.distanceGiven ? "" : "<sup title='Estimated'>*</sup>"}</td>
         <td class="num">${fmtHours(t.durationMin)}${t.durationGiven ? "" : "<sup title='Estimated'>*</sup>"}</td>
-        <td><button type="button" class="c-x-sm" data-del="${t.id}" aria-label="Remove ${esc(t.from.code)} to ${esc(t.to.code)}">×</button></td>
+        <td><button type="button" class="c-x-sm" data-del="${esc(t.id)}" aria-label="Remove ${esc(t.from.code)} to ${esc(t.to.code)}">×</button></td>
       </tr>`
     )
     .join("");
@@ -586,15 +645,16 @@ function renderLedger() {
         const header = groupByMonth && month !== lastMonth ? `<li class="c-month">${MONTHS[Number(t.date.slice(5, 7)) - 1]} ${t.date.slice(0, 4)}</li>` : "";
         lastMonth = month;
         const meta = [t.carrier, t.number].filter(Boolean).join(" · ") || MODE_LABEL[t.mode];
-        return `${header}<li class="c-stub${excluded(t)}" data-id="${t.id}" style="--c:${MODE_COLOR[t.mode]}" tabindex="0" title="Jump the preview to this leg">
+        const air = t.mode === "flight" ? airlineBadgeHtml(t.carrier, esc) : "";
+        return `${header}<li class="c-stub${excluded(t)}" data-id="${esc(t.id)}" style="--c:${MODE_COLOR[t.mode]}" tabindex="0" title="Jump the preview to this leg">
           <div class="d"><b>${t.date.slice(8, 10)}</b><span>${fmtDate(t.date, { weekday: "short" })}</span></div>
           <div class="r">
-            <div class="codes"><b>${esc(shortCode(t.from))}</b><i aria-hidden="true">→</i><b>${esc(shortCode(t.to))}</b></div>
+            <div class="codes">${air}<b>${esc(shortCode(t.from))}</b><i aria-hidden="true">→</i><b>${esc(shortCode(t.to))}</b></div>
             <div class="meta">${esc(t.from.city)} → ${esc(t.to.city)}</div>
             <div class="meta">${esc(meta)}</div>
           </div>
           <div class="e"><b>${fmtInt(dist(t.distanceMi))}</b><span>${unitWords().short}${t.distanceGiven ? "" : "*"}</span><span>${fmtHours(t.durationMin)}</span></div>
-          <button type="button" class="c-stub-del" data-del="${t.id}" aria-label="Remove ${esc(t.from.code)} to ${esc(t.to.code)}">×</button>
+          <button type="button" class="c-stub-del" data-del="${esc(t.id)}" aria-label="Remove ${esc(t.from.code)} to ${esc(t.to.code)}">×</button>
         </li>`;
       })
       .join("") || `<li class="c-empty">No trips match.</li>`;
@@ -607,8 +667,10 @@ function sizeCanvas() {
   const phone = $("phone");
   const c = $<HTMLCanvasElement>("preview");
   const aspect = renderer.W / renderer.H;
-  const maxH = Math.min(window.innerHeight * 0.74, 820);
-  const maxW = Math.min(phone.parentElement!.clientWidth - 24, 470);
+  // On phones the preview drops its frame and uses the full column width.
+  const mobile = isMobile();
+  const maxH = Math.min(window.innerHeight * (mobile ? 0.7 : 0.74), 820);
+  const maxW = mobile ? phone.parentElement!.clientWidth : Math.min(phone.parentElement!.clientWidth - 24, 470);
   let h = maxH;
   let w = h * aspect;
   if (w > maxW) {
@@ -639,9 +701,15 @@ function draw() {
   renderer.chapters.forEach((ch, i) => {
     if (playhead >= ch.start) cur = i;
   });
-  $("chapters")
-    .querySelectorAll("button")
-    .forEach((b, i) => b.classList.toggle("is-current", i === cur));
+  const box = $("chapters");
+  const buttons = box.querySelectorAll<HTMLButtonElement>("button");
+  buttons.forEach((b, i) => b.classList.toggle("is-current", i === cur));
+  // On phones the chapters are one swipeable row: keep the current one in view.
+  if (cur !== lastChapter && box.scrollWidth > box.clientWidth + 4 && buttons[cur]) {
+    const b = buttons[cur];
+    box.scrollTo({ left: b.offsetLeft - box.clientWidth / 2 + b.offsetWidth / 2, behavior: playing ? "smooth" : "auto" });
+  }
+  lastChapter = cur;
 }
 
 function renderChapters() {
@@ -893,11 +961,11 @@ async function init() {
   $("guide-rows").innerHTML = COLUMNS.map(
     (c) => `<tr><td><b>${esc(c.header)}</b>${c.required ? ' <em>required</em>' : ""}</td><td>${esc(c.example || "—")}</td><td>${esc(c.help)}</td></tr>`
   ).join("");
-  const saved = restore();
-  loadPrefs();
+  const forgot = discardStoredTravel();
   wireControls();
   wireDialog();
   wireCustomize();
+  wireEditionToggle();
   syncEditionControls();
   void loadPlaces().catch((e) => toast(esc((e as Error).message), "error", true));
   const fonts = Promise.all(
@@ -913,9 +981,8 @@ async function init() {
       "600 40px 'DM Sans'",
     ].map((f) => document.fonts.load(f).catch(() => undefined))
   );
-  if (saved.length) {
-    setTrips(saved, true);
-    toast(`Welcome back — restored <b>${saved.length}</b> trips saved in this browser.`);
+  if (forgot) {
+    toast("Removed trips that had been saved in this browser. Download a session file when you want to keep a recap. Nothing stays on this site.", "warn", true);
   }
   const [m] = await Promise.all([loadMap(), fonts]);
   map = m;
@@ -1120,7 +1187,6 @@ function wireCustomize() {
   });
   $<HTMLSelectElement>("opt-sort").addEventListener("change", (e) => {
     prefs.sort = (e.target as HTMLSelectElement).value as Sort;
-    savePrefs();
     renderLedger();
   });
 }

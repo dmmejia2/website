@@ -3,7 +3,8 @@
  * passport stamps, a split-flap departure board, a receipt of fast facts and a luggage tag.
  */
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
-import { ICONS, type CameraMode, type Length, type MapData } from "./renderer";
+import { airlineAccent, drawAirlineLogo } from "./airlines";
+import { drawAirliner, flightAlong, flightLift, ICONS, type CameraMode, type Length, type MapData } from "./renderer";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
 
@@ -619,7 +620,7 @@ export class JournalRenderer {
     if (i < 0) i = legs.length - 1;
     const leg = legs[i];
     const p = (local - leg.start) / leg.dur;
-    const q = easeInOut(clamp((p - 0.18) / 0.76));
+    const q = leg.trip.mode === "flight" ? flightAlong(p) : easeInOut(clamp((p - 0.18) / 0.76));
     if (mode === "wide") return { cam: this.allCam(), i, q, overview: false };
     if (mode === "follow") {
       const target = this.legTarget(i, q);
@@ -631,7 +632,7 @@ export class JournalRenderer {
     return { cam, i, q, overview: false };
   }
 
-  private strokeLeg(ctx: CanvasRenderingContext2D, cam: Cam, l: Leg, upto: number, color: string, widthPx: number, alpha: number, dashed: boolean) {
+  private strokeLeg(ctx: CanvasRenderingContext2D, cam: Cam, l: Leg, upto: number, color: string, widthPx: number, alpha: number, dashed: boolean, from = 0) {
     const k = this.K(cam);
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -640,11 +641,13 @@ export class JournalRenderer {
     ctx.lineCap = "round";
     if (dashed) ctx.setLineDash([(widthPx * 2.2) / k, (widthPx * 1.6) / k]);
     ctx.beginPath();
-    const n = 48;
-    for (let j = 0; j <= Math.ceil(n * upto); j++) {
-      const [x, y] = this.bez(l, Math.min(upto, j / n));
-      if (j) ctx.lineTo(x, y);
+    const n = 64;
+    let pen = false;
+    for (let j = Math.floor(n * from); j <= Math.ceil(n * upto); j++) {
+      const [x, y] = this.bez(l, clamp(j / n, from, upto));
+      if (pen) ctx.lineTo(x, y);
       else ctx.moveTo(x, y);
+      pen = true;
     }
     ctx.stroke();
     ctx.restore();
@@ -690,6 +693,7 @@ export class JournalRenderer {
       if (q > 0) {
         this.strokeLeg(ctx, cam, leg, q, CARD, 12 * s, 1, false);
         this.strokeLeg(ctx, cam, leg, q, c, 7 * s, 1, leg.trip.mode !== "flight");
+        if (leg.trip.mode === "flight") this.strokeLeg(ctx, cam, leg, q, "#fff", 5 * s, 0.9, false, Math.max(0, q - 0.08));
       }
     }
     ctx.restore();
@@ -741,8 +745,19 @@ export class JournalRenderer {
       const [bx, by] = this.toScreen(cam, this.bez(leg, clamp(q - 0.01)));
       const ang = Math.atan2(ay - by, ax - bx);
       if (leg.trip.mode === "flight") {
-        drawIcon(ctx, "flight", x + 3 * s, y + 5 * s, 66 * s, "rgba(27,35,64,0.25)", ang + Math.PI / 2);
-        drawIcon(ctx, "flight", x, y, 66 * s, INK, ang + Math.PI / 2);
+        const later = this.toScreen(cam, this.bez(leg, clamp(q + 0.04)));
+        let turn = Math.atan2(later[1] - y, later[0] - x) - Math.atan2(ay - by, ax - bx);
+        if (turn > Math.PI) turn -= Math.PI * 2;
+        if (turn < -Math.PI) turn += Math.PI * 2;
+        const bank = q > 0.02 && q < 0.98 ? Math.max(-0.55, Math.min(0.55, turn * 2.2)) : 0;
+        const pitch = q < 0.18 ? 0.2 * (1 - q / 0.18) : q > 0.86 ? -0.16 * ((q - 0.86) / 0.14) : 0;
+        drawAirliner(ctx, x, y, ang + Math.PI / 2, 86 * s, {
+          color: airlineAccent(leg.trip.carrier, J_MODE_COLOR.flight),
+          bank,
+          lift: flightLift(q),
+          pitch,
+          pulse: local,
+        });
       } else {
         ctx.beginPath();
         ctx.arc(x, y, 32 * s, 0, Math.PI * 2);
@@ -831,7 +846,7 @@ export class JournalRenderer {
     const rise = (1 - easeOut(clamp(legLocal / 0.25))) * 30 * s;
     const y = this.passY + rise;
     const perfX = x + w * 0.74;
-    const accent = J_MODE_COLOR[t.mode];
+    const accent = t.mode === "flight" ? airlineAccent(t.carrier, J_MODE_COLOR.flight) : J_MODE_COLOR[t.mode];
     const compact = !this.tall;
 
     ctx.save();
@@ -853,8 +868,14 @@ export class JournalRenderer {
     const kind =
       t.mode === "flight" ? "BOARDING PASS" : t.mode === "train" ? "RAIL TICKET" : t.mode === "bus" ? "BUS TICKET" : t.mode === "car" ? "ROAD TRIP" : t.mode === "boat" ? "FERRY TICKET" : "TRAVEL PASS";
     const bandText = band * 0.62;
-    drawIcon(ctx, t.mode, x + 30 * s + bandText * 0.5, y + band / 2, bandText * 1.05, CARD, t.mode === "flight" ? Math.PI / 2 : 0);
-    txt(ctx, kind, x + 50 * s + bandText, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
+    const logoSize = band * 0.7;
+    if (t.mode === "flight") {
+      drawAirlineLogo(ctx, t.carrier, x + 22 * s + logoSize / 2, y + band / 2, logoSize);
+      txt(ctx, kind, x + 36 * s + logoSize, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
+    } else {
+      drawIcon(ctx, t.mode, x + 30 * s + bandText * 0.5, y + band / 2, bandText * 1.05, CARD, 0);
+      txt(ctx, kind, x + 50 * s + bandText, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
+    }
     txt(ctx, (t.carrier ?? MODE_LABEL[t.mode]).toUpperCase(), perfX - 30 * s, y + band * 0.66, {
       family: MONO,
       weight: 500,

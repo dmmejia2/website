@@ -52,6 +52,27 @@ export interface Trip {
   distanceGiven: boolean;
   durationMin: number;
   durationGiven: boolean;
+  /** Registration, when the sheet has one. */
+  tail?: string;
+  /** Wheels-up to wheels-down, minutes. */
+  airborneMin?: number;
+  taxiOutMin?: number;
+  taxiInMin?: number;
+  /** Minutes late at the gate. Negative means early. */
+  depDelayMin?: number;
+  arrDelayMin?: number;
+  /** Miles actually flown, when the sheet separates them from the straight-line distance. */
+  trackedMi?: number;
+  altitudeFt?: number;
+  speedMph?: number;
+  awardMiles?: number;
+  loyaltyPoints?: number;
+  millionMiler?: number;
+  delayCarrierMin?: number;
+  delayWeatherMin?: number;
+  delayNasMin?: number;
+  delaySecurityMin?: number;
+  delayLateAircraftMin?: number;
 }
 
 export interface RowIssue {

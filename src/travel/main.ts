@@ -4,6 +4,7 @@ import { airportOptions, describePlace, loadPlaces, resolvePlace } from "./place
 import { loadMap, MODE_COLOR, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { sampleInputs } from "./sample";
 import { computeStats, fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
+import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
 import { MODE_LABEL, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { downloadWorkbook } from "./workbook";
 
@@ -26,6 +27,8 @@ let playing = false;
 let playhead = 0;
 let lastTick = 0;
 let exportAbort: AbortController | null = null;
+/** Saved recap from a session file. Used instead of computeStats while the view still matches. */
+let frozen: FrozenRecap | null = null;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -62,9 +65,69 @@ function yearsOf(trips: Trip[]): string[] {
   return [...new Set(trips.map((t) => t.date.slice(0, 4)))].sort();
 }
 
+function editionSettings(): SnapshotSettings {
+  return {
+    page: "a",
+    year: state.year,
+    name: state.name,
+    size: state.size,
+    length: state.length,
+    pace: state.pace,
+    camera: state.camera,
+    modeFilter: "all",
+  };
+}
+
+function applyEdition(s: SnapshotSettings) {
+  state.year = s.year;
+  state.name = s.name;
+  state.size = s.size;
+  state.length = s.length;
+  state.pace = s.pace;
+  state.camera = s.camera;
+}
+
+function syncEdition() {
+  const press = (id: string, v: string) =>
+    $(id)
+      .querySelectorAll<HTMLButtonElement>("button[data-v]")
+      .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+  press("opt-format", state.size.join("x"));
+  press("opt-length", state.length);
+  press("opt-pace", String(state.pace));
+  press("opt-camera", state.camera);
+  $<HTMLInputElement>("opt-name").value = state.name;
+}
+
+function restoreSession(parsed: ParsedSnapshot): boolean {
+  applyEdition(parsed.settings);
+  frozen = { key: scoredKey(parsed.scored), stats: parsed.stats };
+  addTrips(parsed.trips, true);
+  syncEdition();
+  return stats === parsed.stats;
+}
+
 async function handleFile(file: File) {
   setStatus(`Reading <b>${esc(file.name)}</b>…`);
   try {
+    const session = await readSnapshotFile(file);
+    if (session) {
+      const replace = !state.trips.length || confirm(`Replace the ${state.trips.length} trips you have now? Choose Cancel to add these to them.`);
+      if (!replace) {
+        frozen = null;
+        addTrips(session.trips, false);
+        setStatus(`Added <b>${session.trips.length}</b> trips from <b>${esc(file.name)}</b>. The recap was recalculated because the lists were merged.`);
+      } else {
+        const kept = restoreSession(session);
+        setStatus(
+          kept
+            ? `Restored <b>${session.trips.length}</b> trips from <b>${esc(file.name)}</b>. Places and recap numbers were kept as saved, so nothing was recalculated.`
+            : `Restored <b>${session.trips.length}</b> trips from <b>${esc(file.name)}</b>. Places were kept as saved. This view needed a fresh recap.`
+        );
+      }
+      $("wrap-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     await loadPlaces();
     const res = await importFile(file);
     if (!res.trips.length) {
@@ -132,9 +195,23 @@ function wireInputs() {
     await downloadWorkbook(trips, "travel-wrap-up-sample.xlsx");
   });
   $("btn-export-trips").addEventListener("click", () => void downloadWorkbook(state.trips, `my-trips-${new Date().toISOString().slice(0, 10)}.xlsx`));
+  $("btn-session").addEventListener("click", () => {
+    if (!stats) return;
+    downloadSnapshot(
+      buildSnapshot({
+        settings: editionSettings(),
+        trips: state.trips,
+        scoredTrips: filteredTrips(),
+        stats,
+        home: "",
+        excludedModes: [],
+      })
+    );
+  });
   $("btn-clear").addEventListener("click", () => {
     if (!confirm("Remove all trips from this page?")) return;
     state.trips = [];
+    frozen = null;
     $("import-status").hidden = true;
     refresh();
   });
@@ -268,7 +345,8 @@ function rebuild() {
   }
   const years = yearsOf(trips);
   const label = years.length > 1 ? `${years[0]}–${years[years.length - 1]}` : years[0];
-  stats = computeStats(trips, label);
+  const scored = { year: state.year, home: "", excludedModes: [] as Mode[], tripIds: trips.map((t) => t.id) };
+  stats = matchesFrozen(frozen, scored) ? frozen.stats : computeStats(trips, label);
   renderInsights(stats);
   if (!map) return;
   renderer = new WrapRenderer(stats, map, {
@@ -468,7 +546,7 @@ function renderTable() {
         <td>${esc([t.carrier, t.number].filter(Boolean).join(" · "))}</td>
         <td class="num">${fmtInt(t.distanceMi)}${t.distanceGiven ? "" : "<sup title='Estimated'>*</sup>"}</td>
         <td class="num">${fmtHours(t.durationMin)}${t.durationGiven ? "" : "<sup title='Estimated'>*</sup>"}</td>
-        <td><button type="button" class="tw-x" data-del="${t.id}" aria-label="Remove ${esc(t.from.code)} to ${esc(t.to.code)}">×</button></td>
+        <td><button type="button" class="tw-x" data-del="${esc(t.id)}" aria-label="Remove ${esc(t.from.code)} to ${esc(t.to.code)}">×</button></td>
       </tr>`
     )
     .join("");
@@ -486,6 +564,7 @@ function wireTable() {
 /* ------------------------------------------------------------------ */
 
 async function init() {
+  discardStoredTravel();
   wireInputs();
   wireControls();
   wireTable();
