@@ -512,6 +512,14 @@ a {
   height: 14px;
   object-fit: contain;
 }
+/* A wide wordmark sits on its own line so the route codes keep clear of the distance. */
+.jb-stub-route .codes:has(.c-air-word) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.jb-stub-route .codes .c-air-word {
+  margin-right: 100%;
+}
 .jb-stub-route .codes i {
   font-style: normal;
   color: var(--c);

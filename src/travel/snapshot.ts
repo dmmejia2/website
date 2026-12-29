@@ -18,7 +18,7 @@ import { tripsToCsv } from "./workbook";
 export const SNAPSHOT_FORMAT = "travel-wrap-up";
 export const SNAPSHOT_VERSION = 1;
 export const MAX_SNAPSHOT_BYTES = 8_000_000;
-export const MAX_TRIPS = 4000;
+export const MAX_TRIPS = 5000;
 
 const LEGACY_STORAGE_KEYS = ["travel-wrapup-c:trips", "travel-wrapup-c:keep", "travel-wrapup-c:prefs"];
 
@@ -212,9 +212,9 @@ function cleanPlace(v: unknown, label: string): Place {
   const lat = cleanNum(v.lat, -90, 90, `${label} latitude`);
   const lon = cleanNum(v.lon, -180, 180, `${label} longitude`);
   const place: Place = {
-    code: cleanText(v.code, 80, `${label} code`),
-    name: cleanText(v.name, 160, `${label} name`),
-    city: cleanText(v.city, 120, `${label} city`),
+    code: cleanText(v.code, 180, `${label} code`),
+    name: cleanText(v.name, 180, `${label} name`),
+    city: cleanText(v.city, 180, `${label} city`),
     country: typeof v.country === "string" ? cleanText(v.country, 80, `${label} country`) : "",
     countryCode: typeof v.countryCode === "string" ? cleanText(v.countryCode, 8, `${label} country code`) : "",
     continent: typeof v.continent === "string" ? cleanText(v.continent, 40, `${label} continent`) : "",
@@ -254,7 +254,7 @@ function cleanTrip(v: unknown, index: number): Trip {
   trip.departTime = time(v.departTime, "departure");
   trip.arriveTime = time(v.arriveTime, "arrival");
   trip.carrier = optText(v.carrier, 120, `${label} carrier`);
-  trip.number = optText(v.number, 40, `${label} number`);
+  trip.number = optText(v.number, 120, `${label} number`);
   trip.vehicle = optText(v.vehicle, 80, `${label} vehicle`);
   trip.tail = optText(v.tail, 16, `${label} tail`);
   trip.seat = optText(v.seat, 16, `${label} seat`);
@@ -394,7 +394,7 @@ function cleanPacked(v: unknown, ids: Set<string>): PackedStats {
     byMode: cleanByMode(v.byMode),
     places: cleanRankedPlaces(v.places, "place"),
     topAirports: cleanRankedPlaces(v.topAirports, "airport"),
-    cities: cities.map((c, i) => cleanText(c, 120, `city ${i + 1}`)),
+    cities: cities.map((c, i) => cleanText(c, 180, `city ${i + 1}`)),
     countries: cleanRankedStrings(v.countries, "country"),
     continents: continents.map((c, i) => cleanText(c, 40, `continent ${i + 1}`)),
     topRoute,
@@ -416,13 +416,13 @@ function cleanPacked(v: unknown, ids: Set<string>): PackedStats {
     redEyes: cleanInt(v.redEyes, 0, MAX_TRIPS, "red-eyes"),
     earlyBirds: cleanInt(v.earlyBirds, 0, MAX_TRIPS, "early departures"),
     aroundEarth: cleanNum(v.aroundEarth, 0, 100_000, "around the earth"),
-    toMoonPct: cleanNum(v.toMoonPct, 0, 100_000, "moon distance"),
+    toMoonPct: cleanNum(v.toMoonPct, 0, 1_000_000, "moon distance"),
     co2Kg: cleanNum(v.co2Kg, 0, 1_000_000_000, "CO₂"),
     flights: cleanInt(v.flights, 0, MAX_TRIPS, "flights"),
     purposes: cleanRankedStrings(v.purposes, "purpose"),
     firstTripId: idRef(v.firstTripId, "First trip", ids),
     lastTripId: idRef(v.lastTripId, "Last trip", ids),
-    persona: { title: cleanText(v.persona.title, 80, "personality"), line: cleanText(v.persona.line, 200, "personality line") },
+    persona: { title: cleanText(v.persona.title, 80, "personality"), line: cleanText(v.persona.line, 260, "personality line") },
     bigDay,
   };
 }
@@ -436,6 +436,7 @@ function cleanIdList(v: unknown, ids: Set<string>): string[] {
     seen.add(id);
     out.push(id);
   }
+  if (!out.length) fail("The saved recap doesn't list its trips.");
   return out;
 }
 
@@ -471,7 +472,7 @@ function cleanSettings(v: unknown): SnapshotSettings {
   if (typeof v.showContrail === "boolean") settings.showContrail = v.showContrail;
   if (typeof v.showLabels === "boolean") settings.showLabels = v.showLabels;
   if (typeof v.showPastRoutes === "boolean") settings.showPastRoutes = v.showPastRoutes;
-  if (typeof v.home === "string") settings.home = cleanText(v.home, 16, "Home");
+  if (typeof v.home === "string") settings.home = cleanText(v.home, 180, "Home");
   settings.receipt = idNames(v.receipt, "receipt");
   settings.cards = idNames(v.cards, "cards");
   settings.chapters = chapterMap(v.chapters);
@@ -539,7 +540,7 @@ function cleanScored(v: unknown, ids: Set<string>): ScoredRef {
   }
   return {
     year,
-    home: typeof v.home === "string" ? cleanText(v.home, 16, "Home") : "",
+    home: typeof v.home === "string" ? cleanText(v.home, 180, "Home") : "",
     excludedModes: excluded,
     tripIds: cleanIdList(v.tripIds, ids),
   };

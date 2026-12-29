@@ -6,6 +6,7 @@ import { buildSnapshot, parseSnapshot, scoredKey } from "../src/travel/snapshot"
 import type { Trip } from "../src/travel/types";
 import type { WrapStats } from "../src/travel/stats";
 import { tripsToCsv } from "../src/travel/workbook";
+import { parseMinutes, withUniqueIds } from "../src/travel/importer";
 
 const place = (code: string, city: string, lat: number, lon: number): Trip["from"] => ({
   code,
@@ -138,5 +139,14 @@ for (const [name, text] of bad) {
   }
 }
 if (rejected !== bad.length) throw new Error("not every bad file was rejected");
+
+const longCity = { ...trips[0], number: "N".repeat(60), from: place("Washington Dulles International", "Washington", 38.9, -77.4) };
+const longFile = { ...file, trips: [longCity, trips[1]], settings: { ...file.settings, home: longCity.from.code }, scored: { ...file.scored, home: longCity.from.code } };
+if (parseSnapshot(JSON.stringify(longFile)).settings.home !== longCity.from.code) throw new Error("a long home base was dropped");
+
+const merged = withUniqueIds(trips, trips);
+if (new Set([...trips, ...merged].map((t) => t.id)).size !== 4) throw new Error("merged trips kept duplicate ids");
+if (parseMinutes("n/a") !== undefined || parseMinutes("-") !== undefined) throw new Error("text without digits was read as minutes");
+if (parseMinutes("-15") !== -15 || parseMinutes("0") !== 0) throw new Error("minutes were misread");
 
 console.log("session file round-trip ok");
