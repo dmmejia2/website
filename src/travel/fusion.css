@@ -2501,3 +2501,9 @@ a {
     flex: 1 1 100%;
   }
 }
+.c-dialog-foot-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

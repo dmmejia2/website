@@ -135,7 +135,7 @@ function download(buf: ArrayBuffer, filename: string): void {
  * Builds a workbook with a "Trips" sheet (header + rows, Mode dropdown) and an "Instructions" sheet.
  * With no trips it writes three greyed example rows, which is the downloadable template.
  */
-export async function downloadWorkbook(trips: Trip[] | null, filename: string): Promise<void> {
+export async function downloadWorkbook(trips: Trip[] | null, filename: string, settings?: unknown): Promise<void> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = "Travel Wrap-Up";
@@ -189,6 +189,21 @@ export async function downloadWorkbook(trips: Trip[] | null, filename: string): 
   info.addRow({ help: trips ? "" : "The grey rows on the Trips sheet are examples — delete them before you import." });
   info.addRow({ help: "Only Date, From and To are required. Everything else makes the wrap-up richer." });
   info.addRow({ help: "You can also import a CSV with the same column headers." });
+
+  if (trips && settings) {
+    // One JSON cell restores every choice; the rows under it are there for people reading the sheet.
+    const ws2 = wb.addWorksheet("Settings");
+    ws2.columns = [{ width: 22 }, { width: 60 }];
+    ws2.addRow([JSON.stringify(settings)]);
+    ws2.getRow(1).hidden = true;
+    ws2.addRow(["Setting", "Value"]).font = { bold: true };
+    for (const [k, v] of Object.entries(settings as Record<string, unknown>)) {
+      if (v == null) continue;
+      ws2.addRow([k, excelSafe(typeof v === "object" ? JSON.stringify(v) : String(v)) as string]);
+    }
+    ws2.addRow([]);
+    ws2.addRow(["", "Import this workbook to bring back these trips with the same choices."]);
+  }
 
   const buf = await wb.xlsx.writeBuffer();
   download(buf as ArrayBuffer, filename);

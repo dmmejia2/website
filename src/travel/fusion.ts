@@ -9,7 +9,7 @@ import { DEFAULT_CARDS, DEFAULT_RECEIPT, FACT_GROUPS, FACTS, FACTS_BY_ID, resolv
 import { JournalRenderer } from "./renderer-journal";
 import { sampleInputs } from "./sample";
 import { computeStats, dist, fmtDate, fmtDist, fmtHours, fmtInt, MONTHS, setUnits, unitWords, type Units, type WrapStats } from "./stats";
-import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
+import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, parseSettings, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
 import { airlineBadgeHtml, preloadAirlineLogos } from "./airlines";
 import { MODE_LABEL, MODES, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { COLUMNS, downloadWorkbook } from "./workbook";
@@ -296,8 +296,14 @@ async function handleFile(file: File) {
       return;
     }
     const replace = !state.trips.length || confirm(`Replace your ${state.trips.length} trips? Cancel adds these to them.`);
+    const saved = replace ? parseSettings(res.settings) : null;
+    if (saved) {
+      frozen = null;
+      applyEdition(saved);
+    }
     setTrips(res.trips, replace);
-    toast(`Imported <b>${res.trips.length}</b> trips from <b>${esc(file.name)}</b>.${issuesHtml(res.issues)}`, res.issues.length ? "warn" : "ok", !!res.issues.length);
+    if (saved) syncEditionControls();
+    toast(`Imported <b>${res.trips.length}</b> trips from <b>${esc(file.name)}</b>${saved ? " with the saved choices" : ""}.${issuesHtml(res.issues)}`, res.issues.length ? "warn" : "ok", !!res.issues.length);
   } catch (e) {
     toast(esc((e as Error).message || "That file couldn't be read."), "error", true);
   }
@@ -447,7 +453,7 @@ function wireControls() {
     if (t != null) seek(t);
   });
   for (const id of ["btn-template", "btn-template-2"]) $(id).addEventListener("click", () => void downloadWorkbook(null, "travel-wrap-up-template.xlsx"));
-  $("btn-export-trips").addEventListener("click", () => void downloadWorkbook(state.trips, `my-trips-${new Date().toISOString().slice(0, 10)}.xlsx`));
+  $("btn-export-trips").addEventListener("click", () => void saveExcel());
   $("btn-session").addEventListener("click", () => {
     if (!stats) {
       toast("Turn a travel mode back on so the recap has numbers to save.", "warn");
@@ -865,6 +871,22 @@ function saveBlob(blob: Blob, name: string) {
 
 const fileStem = () => `travel-wrap-up-${stats?.label.replace(/[^0-9]+/g, "-") ?? "year"}-${state.size.join("x")}`;
 
+async function saveExcel() {
+  if (!state.trips.length) return;
+  await downloadWorkbook(state.trips, `my-trips-${new Date().toISOString().slice(0, 10)}.xlsx`, editionSettings());
+  toast("Saved the trips and every choice to Excel. Import that file later to get this exact setup back.");
+}
+
+/** Done in Customize: rebuild the preview from the start and produce a fresh video file. */
+async function finishCustomize() {
+  rebuild();
+  if (!renderer) return;
+  seek(0);
+  $("studio").scrollIntoView({ behavior: "smooth", block: "start" });
+  setPlaying(true);
+  await doExport();
+}
+
 async function doExport() {
   if (!renderer || exportAbort) return;
   setPlaying(false);
@@ -1205,7 +1227,11 @@ function wireCustomize() {
     if (b) openCustomize(b.dataset.customize);
   });
   $("custom-close").addEventListener("click", () => dlg.close());
-  $("custom-done").addEventListener("click", () => dlg.close());
+  $("custom-done").addEventListener("click", () => {
+    dlg.close();
+    void finishCustomize();
+  });
+  $("custom-save").addEventListener("click", () => void saveExcel());
   $("custom-reset").addEventListener("click", () => {
     if (!confirm("Reset facts, chapters, sections, units and other customizations to their defaults?")) return;
     const keep = { name: state.name, size: state.size, length: state.length, pace: state.pace, camera: state.camera, style: state.style };

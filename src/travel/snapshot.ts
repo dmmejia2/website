@@ -677,6 +677,15 @@ export function buildSnapshot(draft: SnapshotDraft): TravelSnapshot {
   };
 }
 
+/** Validates settings read back from a saved workbook, or returns null when they can't be used. */
+export function parseSettings(v: unknown): SnapshotSettings | null {
+  try {
+    return v == null ? null : cleanSettings(v);
+  } catch {
+    return null;
+  }
+}
+
 export function parseSnapshot(text: string): ParsedSnapshot {
   if (text.length > MAX_SNAPSHOT_BYTES) fail("That session file is too large (limit 8 MB).");
   let raw: unknown;

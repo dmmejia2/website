@@ -137,7 +137,7 @@
           <button type="button" class="c-btn c-btn-ghost c-btn-sm" id="btn-sample-xlsx-2">Sample .xlsx</button>
           <button type="button" class="c-btn c-btn-quiet c-btn-sm" id="btn-clear">Clear all</button>
         </div>
-        <p class="c-private">Nothing is saved in this browser or on the server. The session file keeps your trips, settings, and the recap numbers, so dropping it back in later skips the calculation.</p>
+        <p class="c-private">Nothing is saved in this browser or on the server. Save to Excel keeps your trips and every choice, including the Customize checkboxes. Import that file later and everything comes back.</p>
       </aside>
 
       <section class="c-stage" aria-label="Video preview">
@@ -430,7 +430,10 @@
 
         <div class="c-dialog-foot">
           <button type="button" class="c-btn c-btn-quiet c-btn-sm" id="custom-reset">Reset all customizations</button>
-          <button type="button" class="c-btn c-btn-primary" id="custom-done">Done</button>
+          <div class="c-dialog-foot-actions">
+            <button type="button" class="c-btn c-btn-ghost" id="custom-save">Save to Excel</button>
+            <button type="button" class="c-btn c-btn-primary" id="custom-done">Done · make the video</button>
+          </div>
         </div>
       </div>
     </dialog>
