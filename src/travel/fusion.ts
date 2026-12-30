@@ -30,7 +30,7 @@ interface VideoRenderer {
 }
 type Style = "fusion" | "globe" | "journal";
 
-/* ---------------- Customization (this visit only — download a session file to keep it) ---------------- */
+/* ---------------- Customization (this visit only — Save to Excel or a session file keeps it) ---------------- */
 
 const RECAP_SECTIONS: [string, string][] = [
   ["persona", "Travel personality banner"],
