@@ -266,6 +266,123 @@ export function drawCoach(
   ctx.restore();
 }
 
+/** A passenger train seen from above, nose toward the top of the drawing before rotation. */
+export function drawTrain(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  heading: number,
+  size: number,
+  opts: { color: string; pulse?: number }
+) {
+  const pulse = opts.pulse ?? 0;
+  const bob = Math.sin(pulse * 7) * size * 0.008;
+  ctx.save();
+  ctx.translate(x, y + bob);
+  ctx.rotate(heading);
+  const u = size / 120;
+  ctx.scale(u, u);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  ctx.save();
+  ctx.globalAlpha = 0.28;
+  ctx.fillStyle = "#020617";
+  ctx.beginPath();
+  ctx.ellipse(2, 8, 16, 58, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Rails under the cars, so the silhouette reads as a train even when it is small.
+  ctx.strokeStyle = "rgba(226, 232, 240, 0.55)";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-7, -62);
+  ctx.lineTo(-7, 60);
+  ctx.moveTo(7, -62);
+  ctx.lineTo(7, 60);
+  ctx.stroke();
+
+  const car = (top: number, h: number, nose: boolean) => {
+    ctx.beginPath();
+    if (nose) {
+      ctx.moveTo(0, top);
+      ctx.quadraticCurveTo(13, top + 8, 13, top + 22);
+      ctx.lineTo(13, top + h);
+      ctx.lineTo(-13, top + h);
+      ctx.lineTo(-13, top + 22);
+      ctx.quadraticCurveTo(-13, top + 8, 0, top);
+    } else {
+      ctx.roundRect(-13, top, 26, h, 6);
+    }
+    ctx.closePath();
+    const body = ctx.createLinearGradient(-13, 0, 13, 0);
+    body.addColorStop(0, "#d5dde8");
+    body.addColorStop(0.4, "#ffffff");
+    body.addColorStop(0.75, opts.color);
+    body.addColorStop(1, "#c3ccd8");
+    ctx.fillStyle = body;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.5)";
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+  };
+
+  // Bogies sit outside the bodies.
+  ctx.fillStyle = "#121826";
+  for (const wy of [-36, -16, 16, 40]) {
+    ctx.beginPath();
+    ctx.roundRect(-17, wy, 6, 12, 2);
+    ctx.roundRect(11, wy, 6, 12, 2);
+    ctx.fill();
+  }
+
+  car(-58, 52, true);
+  car(2, 54, false);
+
+  // Coupler between the locomotive and the coach.
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(-3, -8, 6, 12);
+
+  ctx.fillStyle = "#1c3148";
+  ctx.beginPath();
+  ctx.moveTo(0, -52);
+  ctx.quadraticCurveTo(8, -46, 8, -38);
+  ctx.lineTo(-8, -38);
+  ctx.quadraticCurveTo(-8, -46, 0, -52);
+  ctx.fill();
+
+  ctx.fillStyle = opts.color;
+  ctx.fillRect(-13, -28, 26, 5);
+  ctx.fillRect(-13, 10, 26, 5);
+
+  ctx.fillStyle = "#d7ecf8";
+  for (const wy of [-20, -10, 0]) {
+    ctx.fillRect(-9, wy, 7, 6);
+    ctx.fillRect(2, wy, 7, 6);
+  }
+  for (const wy of [20, 30, 40]) {
+    ctx.fillRect(-9, wy, 7, 6);
+    ctx.fillRect(2, wy, 7, 6);
+  }
+
+  // Pantograph on the locomotive roof.
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-6, -34);
+  ctx.lineTo(0, -40);
+  ctx.lineTo(6, -34);
+  ctx.stroke();
+
+  ctx.fillStyle = "#fff6d8";
+  ctx.beginPath();
+  ctx.ellipse(-6, -54, 2.4, 1.8, 0, 0, Math.PI * 2);
+  ctx.ellipse(6, -54, 2.4, 1.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 export function drawAirliner(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -1144,6 +1261,14 @@ export class WrapRenderer {
       const behind = probe(-0.02);
       const heading = ahead && behind ? Math.atan2(ahead[1] - behind[1], ahead[0] - behind[0]) + Math.PI / 2 : 0;
       drawCoach(ctx, p[0], p[1], heading, 108 * s, { color, pulse: leg.start + q * leg.dur });
+      return;
+    }
+    if (mode === "train") {
+      const probe = (dq: number) => this.spot(cam, rot, leg, clamp(q + dq)).air;
+      const ahead = probe(0.02);
+      const behind = probe(-0.02);
+      const heading = ahead && behind ? Math.atan2(ahead[1] - behind[1], ahead[0] - behind[0]) + Math.PI / 2 : 0;
+      drawTrain(ctx, p[0], p[1], heading, 124 * s, { color, pulse: leg.start + q * leg.dur });
       return;
     }
     ctx.save();

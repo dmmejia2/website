@@ -1779,6 +1779,12 @@ a {
 .c-table tr.is-excluded {
   opacity: 0.4;
 }
+.c-receipt-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
 .c-receipt {
   position: relative;
 }

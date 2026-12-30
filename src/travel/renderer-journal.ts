@@ -5,7 +5,7 @@
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
 import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
 import { chapterEnabled, chapterHold } from "./chapters";
-import { drawAirliner, drawCoach, flightAlong, flightLift, FLIGHT_PHASE_LABEL, ICONS, phaseFromProgress, type CameraMode, type Length, type MapData } from "./renderer";
+import { drawAirliner, drawCoach, drawTrain, flightAlong, flightLift, FLIGHT_PHASE_LABEL, ICONS, phaseFromProgress, type CameraMode, type Length, type MapData } from "./renderer";
 import { DEFAULT_RECEIPT, resolveFacts } from "./facts";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
@@ -29,6 +29,8 @@ export interface JournalOptions {
   tagline?: string;
   /** Fact ids for the receipt slide, in order. */
   facts?: string[];
+  /** Trips from every loaded year, for facts that compare against earlier travel. */
+  allTrips?: Trip[];
 }
 
 export const PAPER = "#F2EADA";
@@ -309,6 +311,11 @@ export class JournalRenderer {
 
   get posterTime(): number {
     return this.duration - 0.05;
+  }
+
+  /** Draw the Fast facts receipt fully printed, even when that chapter is off. */
+  renderReceipt(ctx: CanvasRenderingContext2D): void {
+    this.slideReceipt(ctx, 4, 4);
   }
 
   /** Video time at which a given trip's leg is mid-way, or null when it isn't in this edition. */
@@ -782,6 +789,8 @@ export class JournalRenderer {
         });
       } else if (leg.trip.mode === "bus") {
         drawCoach(ctx, x, y, ang + Math.PI / 2, 96 * s, { color: J_MODE_COLOR.bus, pulse: local });
+      } else if (leg.trip.mode === "train") {
+        drawTrain(ctx, x, y, ang + Math.PI / 2, 112 * s, { color: J_MODE_COLOR.train, pulse: local });
       } else {
         ctx.beginPath();
         ctx.arc(x, y, 32 * s, 0, Math.PI * 2);
@@ -903,7 +912,8 @@ export class JournalRenderer {
       drawIcon(ctx, t.mode, x + 30 * s + bandText * 0.5, y + band / 2, bandText * 1.05, CARD, Math.PI / 2);
       txt(ctx, kind, x + 50 * s + bandText, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
     } else {
-      drawIcon(ctx, t.mode, x + 30 * s + bandText * 0.5, y + band / 2, bandText * 1.05, CARD, 0);
+      if (t.mode === "train") drawTrain(ctx, x + 30 * s + bandText * 0.5, y + band / 2, 0, bandText * 1.7, { color: CARD });
+      else drawIcon(ctx, t.mode, x + 30 * s + bandText * 0.5, y + band / 2, bandText * 1.05, CARD, 0);
       txt(ctx, kind, x + 50 * s + bandText, y + band * 0.66, { family: MONO, weight: 500, size: bandText * 0.62, color: CARD, spacing: 4 * s });
     }
     txt(ctx, (t.carrier ?? MODE_LABEL[t.mode]).toUpperCase(), perfX - 30 * s, y + band * 0.66, {
@@ -937,7 +947,8 @@ export class JournalRenderer {
     ctx.lineTo(lx1, ly);
     ctx.stroke();
     ctx.restore();
-    if (t.mode === "bus") drawCoach(ctx, lerp(lx0, lx1, q), ly, 0, 36 * s, { color: accent, pulse: q * 4 });
+    if (t.mode === "bus") drawCoach(ctx, lerp(lx0, lx1, q), ly, Math.PI / 2, 36 * s, { color: accent, pulse: q * 4 });
+    else if (t.mode === "train") drawTrain(ctx, lerp(lx0, lx1, q), ly, Math.PI / 2, 48 * s, { color: accent, pulse: q * 4 });
     else drawIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 40 * s, accent, t.mode === "flight" ? Math.PI / 2 : 0);
     if (t.mode === "flight" && this.opts.showPhase !== false) {
       txt(ctx, FLIGHT_PHASE_LABEL[phaseFromProgress(q)].toUpperCase(), (mainL + mainR) / 2, ly + 28 * s, {
@@ -1474,7 +1485,7 @@ export class JournalRenderer {
     const { W, H } = this;
     const st = this.stats;
     this.paper(ctx, PAPER_2);
-    const rows: [string, string][] = resolveFacts(this.opts.facts ?? DEFAULT_RECEIPT, st).map((f) => [f.label.toUpperCase(), f.value]);
+    const rows: [string, string][] = resolveFacts(this.opts.facts ?? DEFAULT_RECEIPT, st, this.opts.allTrips).map((f) => [f.label.toUpperCase(), f.value]);
     const w = Math.min(W - 160 * s, 760 * s);
     const x = (W - w) / 2;
     const lineH = Math.min(this.tall ? 56 * s : 46 * s, (H - 560 * s) / Math.max(rows.length, 1));

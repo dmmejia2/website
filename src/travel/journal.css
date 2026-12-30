@@ -1073,6 +1073,11 @@ a {
   font-weight: 500;
   font-size: 11px;
 }
+.jb-receipt-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 .jb-receipt {
   background: #fffefa;
   padding: 22px 22px 34px;
