@@ -5,7 +5,7 @@
  */
 import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
 import { chapterEnabled, chapterHold, FUSION_CHAPTERS } from "./chapters";
-import { drawAirliner, FLIGHT_PHASE_LABEL, ICONS, MODE_COLOR, phaseFromProgress, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
+import { drawAirliner, drawCoach, FLIGHT_PHASE_LABEL, ICONS, MODE_COLOR, phaseFromProgress, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { DEFAULT_RECEIPT, resolveFacts } from "./facts";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
@@ -439,7 +439,8 @@ export class FusionRenderer {
       drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, headerInk, Math.PI / 2);
       txt(ctx, kind, x + 44 * s + bt * 1.3, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: headerInk, spacing: 3 * s });
     } else {
-      drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, headerInk, 0);
+      if (t.mode === "bus") drawCoach(ctx, x + 28 * s + bt * 0.6, y + band / 2, 0, bt * 1.8, { color: headerInk });
+      else drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, headerInk, 0);
       txt(ctx, kind, x + 44 * s + bt * 1.3, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: headerInk, spacing: 3 * s });
     }
     txt(ctx, (t.carrier ?? MODE_LABEL[t.mode]).toUpperCase(), perfX - 30 * s, y + band / 2 + bt * 0.34, {
@@ -476,6 +477,7 @@ export class FusionRenderer {
     ctx.restore();
     ctx.save();
     if (t.mode === "flight") drawAirliner(ctx, lerp(lx0, lx1, q), ly, Math.PI / 2, 46 * s, { color: accent, lift: q > 0.02 && q < 0.98 ? 1 : 0, pulse: q * 4 });
+    else if (t.mode === "bus") drawCoach(ctx, lerp(lx0, lx1, q), ly, 0, 40 * s, { color: accent, pulse: q * 4 });
     else drawIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 42 * s, "#fff");
     ctx.restore();
     if (t.mode === "flight" && this.opts.showPhase !== false) {
@@ -1040,17 +1042,15 @@ export class FusionRenderer {
     const s = this.s;
     const { W, H } = this;
     this.slideBg(ctx, sty, "receipt", t);
-    // As many of the chosen facts as fit on the slip.
-    const maxRows = this.tall ? 13 : 9;
-    const rows: [string, string][] = resolveFacts(this.opts.facts ?? DEFAULT_RECEIPT, st)
-      .slice(0, maxRows)
-      .map((f) => [f.label, f.value]);
+    // Every chosen fact that the trips can answer, tightened so the slip still fits.
+    const rows: [string, string][] = resolveFacts(this.opts.facts ?? DEFAULT_RECEIPT, st).map((f) => [f.label, f.value]);
     const w = Math.min(W - 120 * s, 860 * s);
     const x = (W - w) / 2;
-    const lineH = this.tall ? 64 * s : Math.min(54 * s, (H - 440 * s) / (rows.length + 4));
+    const room = H - (this.tall ? 560 : 500) * s;
+    const lineH = Math.min(this.tall ? 58 * s : 48 * s, room / Math.max(rows.length, 1));
     const fullH = 230 * s + rows.length * lineH + 220 * s;
     const printed = easeOut(clamp((t - 0.1) / (d * 0.55)));
-    const y0 = Math.max(70 * s, (H - fullH) / 2 - 30 * s);
+    const y0 = Math.max(48 * s, Math.min((H - fullH) / 2 - 20 * s, H - fullH - 70 * s));
     const h = fullH * printed;
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.3)";

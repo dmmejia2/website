@@ -341,7 +341,7 @@
         <div class="c-custom-body">
         <div class="c-custom-panels">
         <section class="c-tab-panel" data-panel="facts" role="tabpanel">
-          <p class="c-hint">Choose what appears on the <b>receipt</b> (also the video's Fast facts slide) and in the <b>Highlights</b> cards. Values come from your current trips; facts your data can't answer are greyed out.</p>
+          <p class="c-hint">Receipt facts appear on the recap page and on the video's Fast facts slide, in this order. Turn on the <b>Fast facts receipt</b> chapter if it is off. Facts your data can't answer stay greyed out.</p>
           <div class="c-fact-tools">
             <span class="c-tool-group"><b>Receipt</b><button type="button" data-act="r-all">All</button><button type="button" data-act="r-none">None</button><button type="button" data-act="r-def">Defaults</button></span>
             <span class="c-tool-group"><b>Cards</b><button type="button" data-act="c-all">All</button><button type="button" data-act="c-none">None</button><button type="button" data-act="c-def">Defaults</button></span>
@@ -351,7 +351,7 @@
             <div class="c-fact-list" id="fact-list"></div>
             <aside class="c-fact-order">
               <h4>Receipt order</h4>
-              <p class="c-hint">Use the arrows to reorder. The video shows as many as fit, from the top.</p>
+              <p class="c-hint">Use the arrows to reorder. The video receipt shows every checked fact, tightened to fit.</p>
               <ol id="receipt-order"></ol>
             </aside>
           </div>
@@ -377,15 +377,15 @@
               <h4>Text &amp; overlays</h4>
               <label class="c-field"><span>Intro title (under the year)</span><input id="opt-tagline" maxlength="40" placeholder="Year in travel" /></label>
               <div class="c-checks" id="overlay-list">
-                <label class="c-check"><input type="checkbox" id="opt-showpass" checked /> Boarding pass during the journey</label>
+                <label class="c-check"><input type="checkbox" id="opt-showpass" checked /> Boarding pass during the journey <small>Fusion and Journal</small></label>
                 <label class="c-check"><input type="checkbox" id="opt-showheader" checked /> Date, leg and distance header</label>
                 <label class="c-check"><input type="checkbox" id="opt-showlogos" checked /> Airline logos on flight tickets</label>
                 <label class="c-check"><input type="checkbox" id="opt-showphase" checked /> Climb, cruise and descent label</label>
-                <label class="c-check"><input type="checkbox" id="opt-showcontrail" checked /> Contrail behind the plane</label>
+                <label class="c-check"><input type="checkbox" id="opt-showcontrail" checked /> Contrail behind the plane <small>Fusion and Globe</small></label>
                 <label class="c-check"><input type="checkbox" id="opt-showlabels" checked /> Airport codes on the map</label>
                 <label class="c-check"><input type="checkbox" id="opt-showpast" checked /> Routes already flown</label>
               </div>
-              <p class="c-hint">Unchecked chapters and overlays are left out of Fusion, Globe and Journal. Format, length, plane speed, camera and video style stay in the Edition panel.</p>
+              <p class="c-hint">A checked chapter is added even when the Length setting would leave it out. Intro title is used by Fusion and Globe. Format, length, plane speed, camera and video style stay in the Edition panel.</p>
             </div>
           </div>
         </section>

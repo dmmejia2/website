@@ -5,8 +5,9 @@
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
 import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
 import { chapterEnabled, chapterHold } from "./chapters";
-import { drawAirliner, flightAlong, flightLift, ICONS, type CameraMode, type Length, type MapData } from "./renderer";
-import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
+import { drawAirliner, drawCoach, flightAlong, flightLift, FLIGHT_PHASE_LABEL, ICONS, phaseFromProgress, type CameraMode, type Length, type MapData } from "./renderer";
+import { DEFAULT_RECEIPT, resolveFacts } from "./facts";
+import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
 
 export interface JournalOptions {
@@ -25,6 +26,9 @@ export interface JournalOptions {
   showPhase?: boolean;
   showLabels?: boolean;
   showPastRoutes?: boolean;
+  tagline?: string;
+  /** Fact ids for the receipt slide, in order. */
+  facts?: string[];
 }
 
 export const PAPER = "#F2EADA";
@@ -538,7 +542,7 @@ export class JournalRenderer {
     const a2 = easeOutBack(clamp((local - 0.25) / 0.7));
     const a3 = easeOut(clamp((local - 0.7) / 0.6));
     const cy = H * 0.44;
-    txt(ctx, `${this.who()} year in travel`, W / 2, cy - 230 * s + (1 - a1) * 20 * s, {
+    txt(ctx, this.opts.tagline?.trim() || `${this.who()} year in travel`, W / 2, cy - 230 * s + (1 - a1) * 20 * s, {
       family: SERIF,
       weight: 500,
       italic: true,
@@ -776,6 +780,8 @@ export class JournalRenderer {
           pitch,
           pulse: local,
         });
+      } else if (leg.trip.mode === "bus") {
+        drawCoach(ctx, x, y, ang + Math.PI / 2, 96 * s, { color: J_MODE_COLOR.bus, pulse: local });
       } else {
         ctx.beginPath();
         ctx.arc(x, y, 32 * s, 0, Math.PI * 2);
@@ -931,7 +937,17 @@ export class JournalRenderer {
     ctx.lineTo(lx1, ly);
     ctx.stroke();
     ctx.restore();
-    drawIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 40 * s, accent, t.mode === "flight" ? Math.PI / 2 : 0);
+    if (t.mode === "bus") drawCoach(ctx, lerp(lx0, lx1, q), ly, 0, 36 * s, { color: accent, pulse: q * 4 });
+    else drawIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 40 * s, accent, t.mode === "flight" ? Math.PI / 2 : 0);
+    if (t.mode === "flight" && this.opts.showPhase !== false) {
+      txt(ctx, FLIGHT_PHASE_LABEL[phaseFromProgress(q)].toUpperCase(), (mainL + mainR) / 2, ly + 28 * s, {
+        family: MONO,
+        weight: 500,
+        size: 16 * s,
+        align: "center",
+        color: accent,
+      });
+    }
     if (!compact || h > 300 * s) {
       const cityY = codeY + h * 0.09;
       txt(ctx, t.from.city, mainL, cityY, { family: SANS, weight: 500, size: h * 0.055, color: MUTED, maxW: (mainR - mainL) * 0.45 });
@@ -1458,25 +1474,13 @@ export class JournalRenderer {
     const { W, H } = this;
     const st = this.stats;
     this.paper(ctx, PAPER_2);
-    const rows: [string, string][] = [
-      ["LEGS", fmtInt(st.legs)],
-      ["TRIPS", fmtInt(st.journeys)],
-      ["TRAVEL DAYS", fmtInt(st.travelDays)],
-      ["CITIES", fmtInt(st.cities.length)],
-    ];
-    if (st.weekday) rows.push(["FAV. DAY", WEEKDAYS[st.weekday.day].slice(0, 3).toUpperCase()]);
-    if (st.redEyes) rows.push(["RED-EYES", String(st.redEyes)]);
-    if (st.earlyBirds) rows.push(["BEFORE 7AM", String(st.earlyBirds)]);
-    if (st.equatorCrossings) rows.push(["EQUATOR X'ING", String(st.equatorCrossings)]);
-    if (st.international) rows.push(["INTL LEGS", String(st.international)]);
-    if (st.carriers[0]) rows.push(["TOP CARRIER", st.carriers[0].item.toUpperCase()]);
-    rows.push(["EST. CO2", `${(st.co2Kg / 1000).toFixed(1)} T`]);
+    const rows: [string, string][] = resolveFacts(this.opts.facts ?? DEFAULT_RECEIPT, st).map((f) => [f.label.toUpperCase(), f.value]);
     const w = Math.min(W - 160 * s, 760 * s);
     const x = (W - w) / 2;
-    const lineH = this.tall ? 62 * s : Math.min(52 * s, (H - 420 * s) / (rows.length + 4));
+    const lineH = Math.min(this.tall ? 56 * s : 46 * s, (H - 560 * s) / Math.max(rows.length, 1));
     const fullH = 260 * s + rows.length * lineH + 230 * s;
     const printed = easeOut(clamp((t - 0.1) / (d * 0.6)));
-    const y0 = Math.max(60 * s, (H - fullH) / 2 - 20 * s);
+    const y0 = Math.max(40 * s, Math.min((H - fullH) / 2 - 16 * s, H - fullH - 64 * s));
     const h = fullH * printed;
     // Receipt strip with a zigzag bottom.
     ctx.save();
