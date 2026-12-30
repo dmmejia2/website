@@ -594,6 +594,8 @@ export interface ImportResult {
   sheetName?: string;
   /** Parallel to trips. Used to join aircraft and delay sheets onto the same leg. */
   keys: string[][];
+  /** Settings saved by "Save to Excel", as stored. The page validates them before use. */
+  settings?: unknown;
 }
 
 /** Turns a grid (first row = headers) into trips. */
@@ -719,7 +721,12 @@ function importSheets(sheets: SheetGrid[]): ImportResult {
   let primary: ImportResult | null = null;
   let best: ImportResult | null = null;
   const extras: unknown[][][] = [];
+  let settings: unknown;
   for (const sheet of sheets) {
+    if (sheet.name.trim().toLowerCase() === "settings") {
+      settings ??= readSettingsSheet(sheet.rows);
+      continue;
+    }
     const res = gridToTrips(sheet.rows);
     if (!primary && res.trips.length) {
       primary = res;
@@ -729,9 +736,28 @@ function importSheets(sheets: SheetGrid[]): ImportResult {
       best ??= res;
     }
   }
-  if (!primary) return best ?? { trips: [], issues: [{ row: 1, message: "The workbook has no sheets." }], keys: [] };
+  if (!primary) {
+    const none = best ?? { trips: [], issues: [{ row: 1, message: "The workbook has no sheets." }], keys: [] };
+    return { ...none, settings };
+  }
   mergeSheets(primary.trips, primary.keys, extras);
-  return primary;
+  return { ...primary, settings };
+}
+
+/** The Settings sheet holds one JSON document in its first cell. */
+function readSettingsSheet(rows: unknown[][]): unknown {
+  for (const row of rows.slice(0, 5)) {
+    for (const cell of row ?? []) {
+      const text = typeof cell === "string" ? cell.trim() : "";
+      if (!text.startsWith("{") || text.length > 100_000) continue;
+      try {
+        return JSON.parse(text);
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
 }
 
 function mergeSheets(trips: Trip[], keys: string[][], grids: unknown[][][]): void {

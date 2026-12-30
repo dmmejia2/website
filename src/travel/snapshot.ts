@@ -75,6 +75,8 @@ export interface SnapshotSettings {
   showContrail?: boolean;
   showLabels?: boolean;
   showPastRoutes?: boolean;
+  /** Chapter id → 0.7 (shorter), 1 (usual) or 1.5 (longer). */
+  chapterHolds?: Record<string, number>;
 }
 
 /** Stats with trip bodies replaced by ids, so the file doesn't store every trip twice. */
@@ -478,7 +480,21 @@ function cleanSettings(v: unknown): SnapshotSettings {
   settings.chapters = chapterMap(v.chapters);
   settings.sections = flagMap(v.sections, "sections");
   settings.modes = modeMap(v.modes);
+  settings.chapterHolds = holdMap(v.chapterHolds);
   return settings;
+}
+
+function holdMap(v: unknown): Record<string, number> | undefined {
+  if (v == null) return undefined;
+  if (!isObj(v)) fail("The saved chapter lengths are unreadable.");
+  const out: Record<string, number> = {};
+  const keys = Object.keys(v);
+  if (keys.length > 40) fail("The saved chapter lengths are unreadable.");
+  for (const key of keys) {
+    if (!/^[a-z0-9_]+$/.test(key)) continue;
+    if (v[key] === 0.7 || v[key] === 1 || v[key] === 1.5) out[key] = v[key] as number;
+  }
+  return out;
 }
 
 function idNames(v: unknown, label: string): string[] | undefined {
@@ -675,6 +691,15 @@ export function buildSnapshot(draft: SnapshotDraft): TravelSnapshot {
     trips: draft.trips,
     stats: packStats(draft.stats),
   };
+}
+
+/** Validates settings read back from a saved workbook, or returns null when they can't be used. */
+export function parseSettings(v: unknown): SnapshotSettings | null {
+  try {
+    return v == null ? null : cleanSettings(v);
+  } catch {
+    return null;
+  }
 }
 
 export function parseSnapshot(text: string): ParsedSnapshot {

@@ -4,7 +4,7 @@ import { airportOptions, describePlace, loadPlaces, resolvePlace } from "./place
 import { loadMap, MODE_COLOR, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { sampleInputs } from "./sample";
 import { computeStats, fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
-import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
+import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, parseSettings, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
 import { MODE_LABEL, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { downloadWorkbook } from "./workbook";
 import { preloadAirlineLogos } from "./airlines";
@@ -136,7 +136,13 @@ async function handleFile(file: File) {
       return;
     }
     const replace = !state.trips.length || confirm(`Replace the ${state.trips.length} trips you have now? Choose Cancel to add these to them.`);
+    const saved = replace ? parseSettings(res.settings) : null;
+    if (saved) {
+      frozen = null;
+      applyEdition(saved);
+    }
     addTrips(res.trips, replace);
+    if (saved) syncEdition();
     setStatus(
       `Imported <b>${res.trips.length}</b> trip${res.trips.length === 1 ? "" : "s"} from <b>${esc(file.name)}</b>${res.sheetName ? ` (sheet “${esc(res.sheetName)}”)` : ""}.${issuesHtml(res.issues)}`,
       res.issues.length ? "warn" : "ok"
@@ -195,7 +201,7 @@ function wireInputs() {
     });
     await downloadWorkbook(trips, "travel-wrap-up-sample.xlsx");
   });
-  $("btn-export-trips").addEventListener("click", () => void downloadWorkbook(state.trips, `my-trips-${new Date().toISOString().slice(0, 10)}.xlsx`));
+  $("btn-export-trips").addEventListener("click", () => void downloadWorkbook(state.trips, `my-trips-${new Date().toISOString().slice(0, 10)}.xlsx`, editionSettings()));
   $("btn-session").addEventListener("click", () => {
     if (!stats) return;
     downloadSnapshot(

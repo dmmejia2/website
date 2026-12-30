@@ -1,8 +1,9 @@
 import { geoGraticule10, geoOrthographic, geoPath, geoRotation, type GeoPermissibleObjects } from "d3-geo";
 import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
-import { chapterEnabled, GLOBE_SLIDE_CHAPTER } from "./chapters";
+import { chapterEnabled, chapterHold, GLOBE_SLIDE_CHAPTER } from "./chapters";
+import { DEFAULT_RECEIPT, resolveFacts } from "./facts";
 import { angularDeg, greatCircle } from "./geo";
-import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
+import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Trip } from "./types";
 
 /* ------------------------------------------------------------------ */
@@ -53,6 +54,8 @@ export interface RenderOptions {
   globeScale?: number;
   /** Chapter id → include. Omitted chapters follow the Length preset. */
   chapters?: Record<string, boolean>;
+  /** Chapter id → length multiplier. 0.7 is shorter, 1.5 is longer. */
+  chapterHolds?: Record<string, number>;
   showHeader?: boolean;
   /** Show the boarding pass during the journey (default on). */
   showPass?: boolean;
@@ -61,6 +64,8 @@ export interface RenderOptions {
   showContrail?: boolean;
   showLabels?: boolean;
   showPastRoutes?: boolean;
+  /** Fact ids for the Fast facts slide, in order. */
+  facts?: string[];
 }
 
 export type CameraMode = "route" | "follow" | "wide";
@@ -184,6 +189,83 @@ const wrapAngle = (a: number) => {
 };
 
 /** Top-down airliner. Nose points up before `heading` is applied. `heading` is a canvas rotation. */
+/** A coach seen from above, nose toward the top of the drawing before rotation. */
+export function drawCoach(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  heading: number,
+  size: number,
+  opts: { color: string; pulse?: number }
+) {
+  const pulse = opts.pulse ?? 0;
+  const bob = Math.sin(pulse * 9) * size * 0.012;
+  ctx.save();
+  ctx.translate(x, y + bob);
+  ctx.rotate(heading);
+  const u = size / 100;
+  ctx.scale(u, u);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  ctx.save();
+  ctx.globalAlpha = 0.28;
+  ctx.fillStyle = "#020617";
+  ctx.beginPath();
+  ctx.ellipse(3, 8, 22, 46, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Wheels sit outside the body so the silhouette reads as a bus, not a badge.
+  ctx.fillStyle = "#121826";
+  for (const wy of [-28, 26]) {
+    ctx.beginPath();
+    ctx.roundRect(-24, wy, 8, 16, 2);
+    ctx.roundRect(16, wy, 8, 16, 2);
+    ctx.fill();
+  }
+
+  ctx.beginPath();
+  ctx.roundRect(-18, -48, 36, 96, 10);
+  const body = ctx.createLinearGradient(-18, 0, 18, 0);
+  body.addColorStop(0, "#d7dee8");
+  body.addColorStop(0.35, "#ffffff");
+  body.addColorStop(0.7, opts.color);
+  body.addColorStop(1, "#c5ced8");
+  ctx.fillStyle = body;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(15, 23, 42, 0.45)";
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // Windshield, destination band, and a row of side windows.
+  ctx.fillStyle = "#1c3148";
+  ctx.beginPath();
+  ctx.roundRect(-13, -44, 26, 12, 3);
+  ctx.fill();
+  ctx.fillStyle = opts.color;
+  ctx.fillRect(-18, -30, 36, 7);
+  ctx.fillStyle = "#d7ecf8";
+  for (const wy of [-18, -6, 6, 18]) {
+    ctx.fillRect(-14, wy, 10, 8);
+    ctx.fillRect(4, wy, 10, 8);
+  }
+  ctx.fillStyle = "#1c3148";
+  ctx.beginPath();
+  ctx.roundRect(-12, 32, 24, 10, 3);
+  ctx.fill();
+
+  // Headlights and a small roof hatch.
+  ctx.fillStyle = "#fff6d8";
+  ctx.beginPath();
+  ctx.ellipse(-11, -46, 3.2, 2.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(11, -46, 3.2, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.fillRect(-6, 2, 12, 8);
+  ctx.restore();
+}
+
 export function drawAirliner(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -468,10 +550,10 @@ interface Slide {
 }
 
 type Section =
-  | { kind: "intro"; start: number; dur: number }
-  | { kind: "journey"; start: number; dur: number }
-  | { kind: "slide"; start: number; dur: number; slide: Slide }
-  | { kind: "outro"; start: number; dur: number };
+  | { kind: "intro"; start: number; dur: number; hold: number }
+  | { kind: "journey"; start: number; dur: number; hold: number }
+  | { kind: "slide"; start: number; dur: number; hold: number; slide: Slide }
+  | { kind: "outro"; start: number; dur: number; hold: number };
 
 const TRANSITION = 0.45;
 
@@ -566,7 +648,6 @@ export class WrapRenderer {
   private buildSlides(): Slide[] {
     const s = this.stats;
     const slides: Slide[] = [];
-    const L = this.opts.length;
 
     slides.push({
       id: "miles",
@@ -637,7 +718,7 @@ export class WrapRenderer {
       });
     }
 
-    if (s.topRoute && L !== "short") {
+    if (s.topRoute) {
       slides.push({
         id: "route",
         colors: ["#0EA5E9", "#0B1E4F"],
@@ -649,7 +730,7 @@ export class WrapRenderer {
       });
     }
 
-    if (s.longest && L !== "short") {
+    if (s.longest) {
       const t = s.longest;
       slides.push({
         id: "longest",
@@ -666,7 +747,7 @@ export class WrapRenderer {
       });
     }
 
-    if (s.busiestMonth && L !== "short") {
+    if (s.busiestMonth) {
       slides.push({
         id: "month",
         colors: ["#22C55E", "#053B2B"],
@@ -678,7 +759,7 @@ export class WrapRenderer {
       });
     }
 
-    if (s.farthestFromHome && s.home && s.farthestFromHome.miles > 50 && L === "long") {
+    if (s.farthestFromHome && s.home && s.farthestFromHome.miles > 50 && s.extremes) {
       const ex = s.extremes!;
       slides.push({
         id: "farthest",
@@ -696,7 +777,7 @@ export class WrapRenderer {
       });
     }
 
-    if (s.carriers[0] && L !== "short") {
+    if (s.carriers[0]) {
       slides.push({
         id: "carrier",
         colors: ["#38BDF8", "#1E3A8A"],
@@ -709,15 +790,8 @@ export class WrapRenderer {
       });
     }
 
-    if (L === "long") {
-      const facts: Slide["list"] = [];
-      if (s.weekday) facts.push({ label: "Favorite travel day", value: WEEKDAYS[s.weekday.day] });
-      if (s.redEyes) facts.push({ label: "Red-eye flights", value: `${s.redEyes}` });
-      if (s.earlyBirds) facts.push({ label: "Departures before 7am", value: `${s.earlyBirds}` });
-      if (s.equatorCrossings) facts.push({ label: "Equator crossings", value: `${s.equatorCrossings}` });
-      if (s.international) facts.push({ label: "International legs", value: `${s.international}` });
-      if (s.bigDay) facts.push({ label: `Biggest day (${fmtDate(s.bigDay.date)})`, value: `${fmtInt(dist(s.bigDay.miles))} ${unitWords().short}` });
-      facts.push({ label: "Est. CO₂ footprint", value: `${fmtInt(s.co2Kg / 1000)} t` });
+    const chosen = resolveFacts(this.opts.facts ?? DEFAULT_RECEIPT, s).slice(0, 6);
+    if (chosen.length) {
       slides.push({
         id: "facts",
         colors: ["#FACC15", "#C2410C"],
@@ -726,7 +800,7 @@ export class WrapRenderer {
         big: `${s.journeys}`,
         count: { value: s.journeys, fmt: fmtInt },
         sub: s.journeys === 1 ? "trip" : "trips",
-        list: facts.slice(0, 6),
+        list: chosen.map((f) => ({ label: f.label, value: f.value })),
       });
     }
 
@@ -750,15 +824,22 @@ export class WrapRenderer {
     };
     const L = this.opts.length;
     const on = (id: string) => chapterEnabled(id, L, this.opts.chapters);
-    if (on("intro")) push({ kind: "intro", start: t, dur: 3 });
-    if (this.legs.length && on("journey")) push({ kind: "journey", start: t, dur: this.journeyLegTime + this.overviewDur });
+    const hold = (id: string) => chapterHold(id, this.opts.chapterHolds);
+    if (on("intro")) push({ kind: "intro", start: t, dur: 3 * hold("intro"), hold: hold("intro") });
+    if (this.legs.length && on("journey")) {
+      const h = hold("journey");
+      push({ kind: "journey", start: t, dur: (this.journeyLegTime + this.overviewDur) * h, hold: h });
+    }
     const slideDur = L === "long" ? 3.2 : 2.9;
     for (const slide of this.buildSlides()) {
       const id = GLOBE_SLIDE_CHAPTER[slide.id];
-      if (!id || on(id)) push({ kind: "slide", start: t, dur: slideDur, slide });
+      if (!id || on(id)) {
+        const h = id ? hold(id) : 1;
+        push({ kind: "slide", start: t, dur: slideDur * h, hold: h, slide });
+      }
     }
-    if (on("summary")) push({ kind: "outro", start: t, dur: 5 });
-    if (!sections.length) push({ kind: "outro", start: t, dur: 5 });
+    if (on("summary")) push({ kind: "outro", start: t, dur: 5 * hold("summary"), hold: hold("summary") });
+    if (!sections.length) push({ kind: "outro", start: t, dur: 5, hold: 1 });
     this.sections = sections;
     return t;
   }
@@ -772,11 +853,11 @@ export class WrapRenderer {
     const idx = this.sections.findIndex((s) => t >= s.start && t < s.start + s.dur);
     const i = idx < 0 ? this.sections.length - 1 : idx;
     const sec = this.sections[i];
-    const local = t - sec.start;
-    if (i > 0 && local < TRANSITION) {
+    const local = (t - sec.start) / sec.hold;
+    if (i > 0 && t - sec.start < TRANSITION) {
       const prev = this.sections[i - 1];
-      this.drawSection(ctx, prev, prev.dur - 1e-3);
-      const p = easeInOut(local / TRANSITION);
+      this.drawSection(ctx, prev, prev.dur / prev.hold - 1e-3);
+      const p = easeInOut((t - sec.start) / TRANSITION);
       ctx.save();
       ctx.beginPath();
       ctx.arc(this.W / 2, this.H / 2, p * Math.hypot(this.W, this.H) * 0.55 + 1, 0, Math.PI * 2);
@@ -791,11 +872,11 @@ export class WrapRenderer {
   private drawSection(ctx: CanvasRenderingContext2D, sec: Section, local: number) {
     switch (sec.kind) {
       case "intro":
-        return this.drawIntro(ctx, local, sec.dur);
+        return this.drawIntro(ctx, local, sec.dur / sec.hold);
       case "journey":
         return this.drawJourney(ctx, local);
       case "slide":
-        return this.drawSlide(ctx, sec.slide, local, sec.dur);
+        return this.drawSlide(ctx, sec.slide, local, sec.dur / sec.hold);
       case "outro":
         return this.drawOutro(ctx, local);
     }
@@ -1057,6 +1138,14 @@ export class WrapRenderer {
       });
       return;
     }
+    if (mode === "bus") {
+      const probe = (dq: number) => this.spot(cam, rot, leg, clamp(q + dq)).air;
+      const ahead = probe(0.02);
+      const behind = probe(-0.02);
+      const heading = ahead && behind ? Math.atan2(ahead[1] - behind[1], ahead[0] - behind[0]) + Math.PI / 2 : 0;
+      drawCoach(ctx, p[0], p[1], heading, 108 * s, { color, pulse: leg.start + q * leg.dur });
+      return;
+    }
     ctx.save();
     ctx.translate(p[0], p[1]);
     {
@@ -1282,7 +1371,7 @@ export class WrapRenderer {
   legStart(tripId: string): number | null {
     const j = this.sections.find((sec) => sec.kind === "journey");
     const t = this.legTime(tripId);
-    return j && t != null ? j.start + t : null;
+    return j && t != null ? j.start + t * j.hold : null;
   }
 
   get introLength(): number {

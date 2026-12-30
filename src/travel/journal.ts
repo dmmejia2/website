@@ -7,7 +7,7 @@ import { loadMap, type CameraMode, type Length, type MapData } from "./renderer"
 import { INK, J_MODE_COLOR, JournalRenderer, PAPER } from "./renderer-journal";
 import { sampleInputs } from "./sample";
 import { computeStats, fmtDate, fmtHours, fmtInt, MONTHS, WEEKDAYS, type WrapStats } from "./stats";
-import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
+import { buildSnapshot, discardStoredTravel, downloadSnapshot, matchesFrozen, parseSettings, readSnapshotFile, scoredKey, type FrozenRecap, type ParsedSnapshot, type SnapshotSettings } from "./snapshot";
 import { airlineBadgeHtml, preloadAirlineLogos } from "./airlines";
 import { MODE_LABEL, MODES, shortCode, type Mode, type RowIssue, type Trip } from "./types";
 import { downloadWorkbook } from "./workbook";
@@ -147,7 +147,13 @@ async function handleFile(file: File) {
       return;
     }
     const replace = !state.trips.length || confirm(`Replace your ${state.trips.length} trips? Cancel adds these to them.`);
+    const saved = replace ? parseSettings(res.settings) : null;
+    if (saved) {
+      frozen = null;
+      applyEdition(saved);
+    }
     setTrips(res.trips, replace);
+    if (saved) syncEdition();
     toast(`Printed <b>${res.trips.length}</b> tickets from <b>${esc(file.name)}</b>.${issuesHtml(res.issues)}`, res.issues.length ? "warn" : "ok", !!res.issues.length);
   } catch (e) {
     toast(esc((e as Error).message || "That file couldn't be read."), "error", true);
@@ -275,7 +281,7 @@ function wireControls() {
   $("btn-sample").addEventListener("click", () => void loadSample());
   $("btn-template").addEventListener("click", () => void downloadWorkbook(null, "travel-wrap-up-template.xlsx"));
   $("btn-sample-xlsx").addEventListener("click", async () => void downloadWorkbook((await sampleTrips()).trips, "travel-wrap-up-sample.xlsx"));
-  $("btn-export-trips").addEventListener("click", () => void downloadWorkbook(state.trips, `my-trips-${new Date().toISOString().slice(0, 10)}.xlsx`));
+  $("btn-export-trips").addEventListener("click", () => void downloadWorkbook(state.trips, `my-trips-${new Date().toISOString().slice(0, 10)}.xlsx`, editionSettings()));
   $("btn-session").addEventListener("click", () => {
     if (!stats) return;
     downloadSnapshot(

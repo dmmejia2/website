@@ -4,9 +4,10 @@
  */
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
 import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
-import { chapterEnabled } from "./chapters";
-import { drawAirliner, flightAlong, flightLift, ICONS, type CameraMode, type Length, type MapData } from "./renderer";
-import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
+import { chapterEnabled, chapterHold } from "./chapters";
+import { drawAirliner, drawCoach, flightAlong, flightLift, FLIGHT_PHASE_LABEL, ICONS, phaseFromProgress, type CameraMode, type Length, type MapData } from "./renderer";
+import { DEFAULT_RECEIPT, resolveFacts } from "./facts";
+import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
 
 export interface JournalOptions {
@@ -17,12 +18,17 @@ export interface JournalOptions {
   pace: number;
   camera?: CameraMode;
   chapters?: Record<string, boolean>;
+  /** Chapter id → length multiplier. 0.7 is shorter, 1.5 is longer. */
+  chapterHolds?: Record<string, number>;
   showPass?: boolean;
   showHeader?: boolean;
   showLogos?: boolean;
   showPhase?: boolean;
   showLabels?: boolean;
   showPastRoutes?: boolean;
+  tagline?: string;
+  /** Fact ids for the receipt slide, in order. */
+  facts?: string[];
 }
 
 export const PAPER = "#F2EADA";
@@ -251,6 +257,7 @@ interface Chapter {
   label: string;
   start: number;
   dur: number;
+  hold: number;
   draw: (ctx: CanvasRenderingContext2D, local: number, dur: number) => void;
 }
 
@@ -400,23 +407,25 @@ export class JournalRenderer {
     const L = this.opts.length;
     const slideDur = L === "long" ? 3.4 : 3.1;
     const list: Omit<Chapter, "start">[] = [];
-    const add = (label: string, dur: number, draw: Chapter["draw"]) => list.push({ label, dur, draw });
-
     const on = (id: string) => chapterEnabled(id, L, this.opts.chapters);
-    if (on("intro")) add("Cover", 3, (c, t, d) => this.drawCover(c, t, d));
-    if (this.legs.length && on("journey")) add("Journey", this.legTime + this.overviewDur, (c, t) => this.drawJourney(c, t));
-    if (on("distance")) add("Distance", slideDur, (c, t, d) => this.slideOdometer(c, t, d));
-    if (on("time")) add("Time", slideDur, (c, t, d) => this.slideTickets(c, t, d));
-    if (on("passport")) add("Passport", slideDur + 0.4, (c, t, d) => this.slidePassport(c, t, d));
-    if (on("departures") && (st.topAirports.length || st.places.length)) add("Departures", slideDur + 0.3, (c, t, d) => this.slideBoard(c, t, d));
-    if (on("route") && st.topRoute) add("Route", slideDur, (c, t, d) => this.slideRoute(c, t, d));
-    if (on("longest") && st.longest) add("Longest", slideDur, (c, t, d) => this.slideLongest(c, t, d));
-    if (on("calendar") && st.busiestMonth) add("Calendar", slideDur, (c, t, d) => this.slideCalendar(c, t, d));
-    if (on("compass") && st.extremes && st.home) add("Compass", slideDur, (c, t, d) => this.slideCompass(c, t, d));
-    if (on("facts")) add("Receipt", slideDur + 0.8, (c, t, d) => this.slideReceipt(c, t, d));
-    if (on("persona")) add("Persona", slideDur, (c, t, d) => this.slideTag(c, t, d));
-    if (on("passport_page") || on("summary")) add("Passport page", 5, (c, t) => this.drawOutro(c, t));
-    if (!list.length) add("Passport page", 5, (c, t) => this.drawOutro(c, t));
+    const add = (id: string, label: string, dur: number, draw: Chapter["draw"]) => {
+      const hold = chapterHold(id, this.opts.chapterHolds);
+      list.push({ label, dur: dur * hold, hold, draw });
+    };
+    if (on("intro")) add("intro", "Cover", 3, (c, t, d) => this.drawCover(c, t, d));
+    if (this.legs.length && on("journey")) add("journey", "Journey", this.legTime + this.overviewDur, (c, t) => this.drawJourney(c, t));
+    if (on("distance")) add("distance", "Distance", slideDur, (c, t, d) => this.slideOdometer(c, t, d));
+    if (on("time")) add("time", "Time", slideDur, (c, t, d) => this.slideTickets(c, t, d));
+    if (on("passport")) add("passport", "Passport", slideDur + 0.4, (c, t, d) => this.slidePassport(c, t, d));
+    if (on("departures") && (st.topAirports.length || st.places.length)) add("departures", "Departures", slideDur + 0.3, (c, t, d) => this.slideBoard(c, t, d));
+    if (on("route") && st.topRoute) add("route", "Route", slideDur, (c, t, d) => this.slideRoute(c, t, d));
+    if (on("longest") && st.longest) add("longest", "Longest", slideDur, (c, t, d) => this.slideLongest(c, t, d));
+    if (on("calendar") && st.busiestMonth) add("calendar", "Calendar", slideDur, (c, t, d) => this.slideCalendar(c, t, d));
+    if (on("compass") && st.extremes && st.home) add("compass", "Compass", slideDur, (c, t, d) => this.slideCompass(c, t, d));
+    if (on("facts")) add("facts", "Receipt", slideDur + 0.8, (c, t, d) => this.slideReceipt(c, t, d));
+    if (on("persona")) add("persona", "Persona", slideDur, (c, t, d) => this.slideTag(c, t, d));
+    if (on("passport_page") || on("summary")) add(on("passport_page") ? "passport_page" : "summary", "Passport page", 5, (c, t) => this.drawOutro(c, t));
+    if (!list.length) add("summary", "Passport page", 5, (c, t) => this.drawOutro(c, t));
 
     let t = 0;
     this.chaptersList = list.map((c) => {
@@ -432,27 +441,27 @@ export class JournalRenderer {
     let i = this.chaptersList.findIndex((c) => t >= c.start && t < c.start + c.dur);
     if (i < 0) i = this.chaptersList.length - 1;
     const ch = this.chaptersList[i];
-    const local = t - ch.start;
+    const local = (t - ch.start) / ch.hold;
     const TR = 0.5;
-    if (i > 0 && local < TR) {
+    if (i > 0 && t - ch.start < TR) {
       // Page-turn: the new chapter slides in from the right over the old one, with a soft shadow edge.
       const prev = this.chaptersList[i - 1];
-      prev.draw(ctx, prev.dur - 1e-3, prev.dur);
-      const p = easeInOut(local / TR);
+      prev.draw(ctx, prev.dur / prev.hold - 1e-3, prev.dur / prev.hold);
+      const p = easeInOut((t - ch.start) / TR);
       const x = (1 - p) * this.W;
       ctx.save();
       ctx.beginPath();
       ctx.rect(x, 0, this.W, this.H);
       ctx.clip();
       ctx.translate(x * 0.3, 0);
-      ch.draw(ctx, local, ch.dur);
+      ch.draw(ctx, local, ch.dur / ch.hold);
       ctx.restore();
       const g = ctx.createLinearGradient(x - 40 * this.s, 0, x, 0);
       g.addColorStop(0, "rgba(27,35,64,0)");
       g.addColorStop(1, "rgba(27,35,64,0.25)");
       ctx.fillStyle = g;
       ctx.fillRect(x - 40 * this.s, 0, 40 * this.s, this.H);
-    } else ch.draw(ctx, local, ch.dur);
+    } else ch.draw(ctx, local, ch.dur / ch.hold);
   }
 
   /* ---------------- Paper ---------------- */
@@ -533,7 +542,7 @@ export class JournalRenderer {
     const a2 = easeOutBack(clamp((local - 0.25) / 0.7));
     const a3 = easeOut(clamp((local - 0.7) / 0.6));
     const cy = H * 0.44;
-    txt(ctx, `${this.who()} year in travel`, W / 2, cy - 230 * s + (1 - a1) * 20 * s, {
+    txt(ctx, this.opts.tagline?.trim() || `${this.who()} year in travel`, W / 2, cy - 230 * s + (1 - a1) * 20 * s, {
       family: SERIF,
       weight: 500,
       italic: true,
@@ -771,6 +780,8 @@ export class JournalRenderer {
           pitch,
           pulse: local,
         });
+      } else if (leg.trip.mode === "bus") {
+        drawCoach(ctx, x, y, ang + Math.PI / 2, 96 * s, { color: J_MODE_COLOR.bus, pulse: local });
       } else {
         ctx.beginPath();
         ctx.arc(x, y, 32 * s, 0, Math.PI * 2);
@@ -926,7 +937,17 @@ export class JournalRenderer {
     ctx.lineTo(lx1, ly);
     ctx.stroke();
     ctx.restore();
-    drawIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 40 * s, accent, t.mode === "flight" ? Math.PI / 2 : 0);
+    if (t.mode === "bus") drawCoach(ctx, lerp(lx0, lx1, q), ly, 0, 36 * s, { color: accent, pulse: q * 4 });
+    else drawIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 40 * s, accent, t.mode === "flight" ? Math.PI / 2 : 0);
+    if (t.mode === "flight" && this.opts.showPhase !== false) {
+      txt(ctx, FLIGHT_PHASE_LABEL[phaseFromProgress(q)].toUpperCase(), (mainL + mainR) / 2, ly + 28 * s, {
+        family: MONO,
+        weight: 500,
+        size: 16 * s,
+        align: "center",
+        color: accent,
+      });
+    }
     if (!compact || h > 300 * s) {
       const cityY = codeY + h * 0.09;
       txt(ctx, t.from.city, mainL, cityY, { family: SANS, weight: 500, size: h * 0.055, color: MUTED, maxW: (mainR - mainL) * 0.45 });
@@ -1453,25 +1474,13 @@ export class JournalRenderer {
     const { W, H } = this;
     const st = this.stats;
     this.paper(ctx, PAPER_2);
-    const rows: [string, string][] = [
-      ["LEGS", fmtInt(st.legs)],
-      ["TRIPS", fmtInt(st.journeys)],
-      ["TRAVEL DAYS", fmtInt(st.travelDays)],
-      ["CITIES", fmtInt(st.cities.length)],
-    ];
-    if (st.weekday) rows.push(["FAV. DAY", WEEKDAYS[st.weekday.day].slice(0, 3).toUpperCase()]);
-    if (st.redEyes) rows.push(["RED-EYES", String(st.redEyes)]);
-    if (st.earlyBirds) rows.push(["BEFORE 7AM", String(st.earlyBirds)]);
-    if (st.equatorCrossings) rows.push(["EQUATOR X'ING", String(st.equatorCrossings)]);
-    if (st.international) rows.push(["INTL LEGS", String(st.international)]);
-    if (st.carriers[0]) rows.push(["TOP CARRIER", st.carriers[0].item.toUpperCase()]);
-    rows.push(["EST. CO2", `${(st.co2Kg / 1000).toFixed(1)} T`]);
+    const rows: [string, string][] = resolveFacts(this.opts.facts ?? DEFAULT_RECEIPT, st).map((f) => [f.label.toUpperCase(), f.value]);
     const w = Math.min(W - 160 * s, 760 * s);
     const x = (W - w) / 2;
-    const lineH = this.tall ? 62 * s : Math.min(52 * s, (H - 420 * s) / (rows.length + 4));
+    const lineH = Math.min(this.tall ? 56 * s : 46 * s, (H - 560 * s) / Math.max(rows.length, 1));
     const fullH = 260 * s + rows.length * lineH + 230 * s;
     const printed = easeOut(clamp((t - 0.1) / (d * 0.6)));
-    const y0 = Math.max(60 * s, (H - fullH) / 2 - 20 * s);
+    const y0 = Math.max(40 * s, Math.min((H - fullH) / 2 - 16 * s, H - fullH - 64 * s));
     const h = fullH * printed;
     // Receipt strip with a zigzag bottom.
     ctx.save();
@@ -1511,13 +1520,28 @@ export class JournalRenderer {
     };
     dash(y - 30 * s);
     const fs = Math.min(30 * s, lineH * 0.55);
+    const left = x + 48 * s;
+    const right = x + w - 48 * s;
+    const inner = right - left;
     for (const [k, v] of rows) {
-      txt(ctx, k, x + 50 * s, y + fs * 0.4, { family: MONO, weight: 500, size: fs, maxW: w * 0.5 });
-      ctx.font = `500 ${fs}px ${MONO}`;
-      const kw = Math.min(ctx.measureText(k).width, w * 0.5);
-      const vw = Math.min(ctx.measureText(v).width, w * 0.4);
-      txt(ctx, ".".repeat(60), x + 60 * s + kw, y + fs * 0.4, { family: MONO, weight: 500, size: fs, color: MUTED, maxW: w - 120 * s - kw - vw });
-      txt(ctx, v, x + w - 50 * s, y + fs * 0.4, { family: MONO, weight: 500, size: fs, align: "right", maxW: w * 0.4 });
+      let size = fs;
+      ctx.font = `500 ${Math.round(size)}px ${MONO}`;
+      let kw = ctx.measureText(k).width;
+      let vw = ctx.measureText(v).width;
+      while (size > 16 * s && kw + vw + 28 * s > inner) {
+        size -= 1;
+        ctx.font = `500 ${Math.round(size)}px ${MONO}`;
+        kw = ctx.measureText(k).width;
+        vw = ctx.measureText(v).width;
+      }
+      const labelMax = Math.max(inner * 0.42, inner - vw - 28 * s);
+      const valueMax = Math.max(inner * 0.36, inner - Math.min(kw, labelMax) - 28 * s);
+      txt(ctx, k, left, y + size * 0.4, { family: MONO, weight: 500, size, maxW: labelMax });
+      ctx.font = `500 ${Math.round(size)}px ${MONO}`;
+      const drawnLabel = Math.min(ctx.measureText(k).width, labelMax);
+      const drawnValue = Math.min(ctx.measureText(v).width, valueMax);
+      txt(ctx, ".".repeat(60), left + drawnLabel + 10 * s, y + size * 0.4, { family: MONO, weight: 500, size, color: MUTED, maxW: Math.max(0, inner - drawnLabel - drawnValue - 20 * s) });
+      txt(ctx, v, right, y + size * 0.4, { family: MONO, weight: 500, size, align: "right", maxW: valueMax });
       y += lineH;
     }
     dash(y - 10 * s);

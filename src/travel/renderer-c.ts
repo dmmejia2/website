@@ -4,8 +4,8 @@
  * departure board, a receipt of fast facts and a luggage tag.
  */
 import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
-import { chapterEnabled, FUSION_CHAPTERS } from "./chapters";
-import { drawAirliner, FLIGHT_PHASE_LABEL, ICONS, MODE_COLOR, phaseFromProgress, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
+import { chapterEnabled, chapterHold, FUSION_CHAPTERS } from "./chapters";
+import { drawAirliner, drawCoach, FLIGHT_PHASE_LABEL, ICONS, MODE_COLOR, phaseFromProgress, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
 import { DEFAULT_RECEIPT, resolveFacts } from "./facts";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
@@ -19,6 +19,8 @@ export interface FusionOptions {
   camera?: CameraMode;
   /** Chapter id → include. Omitted chapters follow the Length preset. */
   chapters?: Record<string, boolean>;
+  /** Chapter id → length multiplier. 0.7 is shorter, 1.5 is longer. */
+  chapterHolds?: Record<string, number>;
   /** Fact ids for the video's Fast facts receipt, in order. */
   facts?: string[];
   /** Intro line under the year, e.g. "Year in travel". */
@@ -98,6 +100,12 @@ function txt(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, o: 
     if (w > o.maxW) {
       size = Math.max(10, size * (o.maxW / w));
       ctx.font = `${o.weight ?? 600} ${Math.round(size)}px ${FONT}`;
+      // Rounding the size back up can leave the line a little too wide.
+      const fitted = ctx.measureText(s).width;
+      if (fitted > o.maxW) {
+        size = Math.max(10, size * (o.maxW / fitted));
+        ctx.font = `${o.weight ?? 600} ${Math.floor(size)}px ${FONT}`;
+      }
     }
   }
   ctx.textAlign = o.align ?? "left";
@@ -222,6 +230,8 @@ interface Chapter {
   label: string;
   start: number;
   dur: number;
+  /** Playback speed inside this chapter. Above 1, the chapter lasts longer and the animation slows. */
+  hold: number;
   draw: (ctx: CanvasRenderingContext2D, local: number, dur: number) => void;
 }
 
@@ -276,7 +286,7 @@ export class FusionRenderer {
   legStart(tripId: string): number | null {
     const j = this.chaptersList.find((c) => c.label === "Journey");
     const t = this.globe.legTime(tripId);
-    return j && t != null ? j.start + t : null;
+    return j && t != null ? j.start + t * j.hold : null;
   }
 
   private buildChapters(): number {
@@ -286,7 +296,10 @@ export class FusionRenderer {
     const on = (id: string) => chapterEnabled(id, L, this.opts.chapters);
     const list: Omit<Chapter, "start">[] = [];
     const add = (id: string, label: string, d: number, ok: boolean, draw: Chapter["draw"]) => {
-      if (ok && on(id)) list.push({ label, dur: d, draw });
+      if (ok && on(id)) {
+        const hold = chapterHold(id, this.opts.chapterHolds);
+        list.push({ label, dur: d * hold, hold, draw });
+      }
     };
     add("intro", "Intro", this.globe.introLength, true, (c, t) => this.globe.renderIntro(c, t));
     add("journey", "Journey", this.globe.journeyLength, !!this.globe.journeyLength, (c, t) => this.drawJourney(c, t));
@@ -304,7 +317,7 @@ export class FusionRenderer {
     add("summary", "Summary", L === "short" ? 5 : 4.2, true, (c, t) => this.globe.renderOutro(c, t));
     add("passport_page", "Passport page", 5, true, (c, t) => this.drawPassportPage(c, t));
     // Never render an empty video.
-    if (!list.length) list.push({ label: "Summary", dur: 5, draw: (c, t) => this.globe.renderOutro(c, t) });
+    if (!list.length) list.push({ label: "Summary", dur: 5, hold: 1, draw: (c, t) => this.globe.renderOutro(c, t) });
     let t = 0;
     this.chaptersList = list.map((c) => {
       const ch = { ...c, start: t };
@@ -319,18 +332,19 @@ export class FusionRenderer {
     let i = this.chaptersList.findIndex((c) => t >= c.start && t < c.start + c.dur);
     if (i < 0) i = this.chaptersList.length - 1;
     const ch = this.chaptersList[i];
-    const local = t - ch.start;
-    if (i > 0 && local < TRANSITION) {
+    const local = (t - ch.start) / ch.hold;
+    const dur = ch.dur / ch.hold;
+    if (i > 0 && t - ch.start < TRANSITION) {
       const prev = this.chaptersList[i - 1];
-      prev.draw(ctx, prev.dur - 1e-3, prev.dur);
-      const p = easeInOut(local / TRANSITION);
+      prev.draw(ctx, prev.dur / prev.hold - 1e-3, prev.dur / prev.hold);
+      const p = easeInOut((t - ch.start) / TRANSITION);
       ctx.save();
       ctx.beginPath();
       ctx.arc(this.W / 2, this.H / 2, p * Math.hypot(this.W, this.H) * 0.55 + 1, 0, Math.PI * 2);
       ctx.clip();
-      ch.draw(ctx, local, ch.dur);
+      ch.draw(ctx, local, dur);
       ctx.restore();
-    } else ch.draw(ctx, local, ch.dur);
+    } else ch.draw(ctx, local, dur);
   }
 
   /* ---------------- Journey: A's globe + boarding pass ---------------- */
@@ -425,7 +439,8 @@ export class FusionRenderer {
       drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, headerInk, Math.PI / 2);
       txt(ctx, kind, x + 44 * s + bt * 1.3, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: headerInk, spacing: 3 * s });
     } else {
-      drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, headerInk, 0);
+      if (t.mode === "bus") drawCoach(ctx, x + 28 * s + bt * 0.6, y + band / 2, 0, bt * 1.8, { color: headerInk });
+      else drawIcon(ctx, t.mode, x + 28 * s + bt * 0.6, y + band / 2, bt * 1.25, headerInk, 0);
       txt(ctx, kind, x + 44 * s + bt * 1.3, y + band / 2 + bt * 0.36, { size: bt, weight: 900, color: headerInk, spacing: 3 * s });
     }
     txt(ctx, (t.carrier ?? MODE_LABEL[t.mode]).toUpperCase(), perfX - 30 * s, y + band / 2 + bt * 0.34, {
@@ -462,6 +477,7 @@ export class FusionRenderer {
     ctx.restore();
     ctx.save();
     if (t.mode === "flight") drawAirliner(ctx, lerp(lx0, lx1, q), ly, Math.PI / 2, 46 * s, { color: accent, lift: q > 0.02 && q < 0.98 ? 1 : 0, pulse: q * 4 });
+    else if (t.mode === "bus") drawCoach(ctx, lerp(lx0, lx1, q), ly, 0, 40 * s, { color: accent, pulse: q * 4 });
     else drawIcon(ctx, t.mode, lerp(lx0, lx1, q), ly, 42 * s, "#fff");
     ctx.restore();
     if (t.mode === "flight" && this.opts.showPhase !== false) {
@@ -1026,17 +1042,15 @@ export class FusionRenderer {
     const s = this.s;
     const { W, H } = this;
     this.slideBg(ctx, sty, "receipt", t);
-    // As many of the chosen facts as fit on the slip.
-    const maxRows = this.tall ? 13 : 9;
-    const rows: [string, string][] = resolveFacts(this.opts.facts ?? DEFAULT_RECEIPT, st)
-      .slice(0, maxRows)
-      .map((f) => [f.label, f.value]);
-    const w = Math.min(W - 160 * s, 780 * s);
+    // Every chosen fact that the trips can answer, tightened so the slip still fits.
+    const rows: [string, string][] = resolveFacts(this.opts.facts ?? DEFAULT_RECEIPT, st).map((f) => [f.label, f.value]);
+    const w = Math.min(W - 120 * s, 860 * s);
     const x = (W - w) / 2;
-    const lineH = this.tall ? 64 * s : Math.min(54 * s, (H - 440 * s) / (rows.length + 4));
+    const room = H - (this.tall ? 560 : 500) * s;
+    const lineH = Math.min(this.tall ? 58 * s : 48 * s, room / Math.max(rows.length, 1));
     const fullH = 230 * s + rows.length * lineH + 220 * s;
     const printed = easeOut(clamp((t - 0.1) / (d * 0.55)));
-    const y0 = Math.max(70 * s, (H - fullH) / 2 - 30 * s);
+    const y0 = Math.max(48 * s, Math.min((H - fullH) / 2 - 20 * s, H - fullH - 70 * s));
     const h = fullH * printed;
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.3)";
@@ -1076,10 +1090,40 @@ export class FusionRenderer {
     };
     dash(y - 20 * s);
     const fs = Math.min(32 * s, lineH * 0.55);
+    const left = x + 48 * s;
+    const right = x + w - 48 * s;
+    const inner = right - left;
+    const gap = 22 * s;
     for (const [k, v] of rows) {
       y += lineH;
-      txt(ctx, k, x + 50 * s, y - lineH * 0.3, { size: fs, weight: 600, color: ink, maxW: w * 0.44 });
-      txt(ctx, v, x + w - 50 * s, y - lineH * 0.3, { size: fs, weight: 800, color: ink, align: "right", maxW: w * 0.46 });
+      const baseline = y - lineH * 0.3;
+      // Keep the label and the value in their own columns, with room for a dotted leader.
+      let size = fs;
+      let kw = textWidth(ctx, k, 600, size);
+      let vw = textWidth(ctx, v, 800, size);
+      while (size > 16 * s && kw + vw + gap > inner) {
+        size -= 1;
+        kw = textWidth(ctx, k, 600, size);
+        vw = textWidth(ctx, v, 800, size);
+      }
+      const labelMax = Math.max(inner * 0.42, inner - vw - gap);
+      const valueMax = Math.max(inner * 0.36, inner - Math.min(kw, labelMax) - gap);
+      txt(ctx, k, left, baseline, { size, weight: 600, color: ink, maxW: labelMax });
+      txt(ctx, v, right, baseline, { size, weight: 800, color: ink, align: "right", maxW: valueMax });
+      const drawnLabel = Math.min(textWidth(ctx, k, 600, size), labelMax);
+      const drawnValue = Math.min(textWidth(ctx, v, 800, size), valueMax);
+      const dotFrom = left + drawnLabel + 10 * s;
+      const dotTo = right - drawnValue - 10 * s;
+      if (dotTo - dotFrom > 16 * s) {
+        ctx.save();
+        ctx.fillStyle = "#c4b39a";
+        for (let dx = dotFrom; dx < dotTo; dx += 8 * s) {
+          ctx.beginPath();
+          ctx.arc(dx, baseline - size * 0.28, 1.6 * s, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     }
     dash(y + 10 * s);
     y += 70 * s;
