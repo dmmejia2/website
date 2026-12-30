@@ -1673,7 +1673,13 @@ a {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  white-space: nowrap;
+  min-width: 0;
+}
+.c-receipt .c-facts dd {
+  max-width: 58%;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
 }
 .c-receipt .c-facts dt::after {
   content: "";
@@ -2087,6 +2093,36 @@ a {
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 8px;
   margin: 10px 0;
+}
+#chapter-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.c-chapter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 8px;
+}
+.c-hold {
+  display: flex;
+  gap: 4px;
+}
+.c-hold button {
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.c-hold button[aria-pressed="true"] {
+  border-color: rgba(124, 240, 255, 0.7);
+  color: var(--text);
+  background: rgba(124, 240, 255, 0.12);
 }
 .c-checks .c-check {
   padding: 8px 10px;

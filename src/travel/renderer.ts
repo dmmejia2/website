@@ -1,6 +1,6 @@
 import { geoGraticule10, geoOrthographic, geoPath, geoRotation, type GeoPermissibleObjects } from "d3-geo";
 import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
-import { chapterEnabled, GLOBE_SLIDE_CHAPTER } from "./chapters";
+import { chapterEnabled, chapterHold, GLOBE_SLIDE_CHAPTER } from "./chapters";
 import { angularDeg, greatCircle } from "./geo";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Trip } from "./types";
@@ -53,6 +53,8 @@ export interface RenderOptions {
   globeScale?: number;
   /** Chapter id → include. Omitted chapters follow the Length preset. */
   chapters?: Record<string, boolean>;
+  /** Chapter id → length multiplier. 0.7 is shorter, 1.5 is longer. */
+  chapterHolds?: Record<string, number>;
   showHeader?: boolean;
   /** Show the boarding pass during the journey (default on). */
   showPass?: boolean;
@@ -468,10 +470,10 @@ interface Slide {
 }
 
 type Section =
-  | { kind: "intro"; start: number; dur: number }
-  | { kind: "journey"; start: number; dur: number }
-  | { kind: "slide"; start: number; dur: number; slide: Slide }
-  | { kind: "outro"; start: number; dur: number };
+  | { kind: "intro"; start: number; dur: number; hold: number }
+  | { kind: "journey"; start: number; dur: number; hold: number }
+  | { kind: "slide"; start: number; dur: number; hold: number; slide: Slide }
+  | { kind: "outro"; start: number; dur: number; hold: number };
 
 const TRANSITION = 0.45;
 
@@ -750,15 +752,22 @@ export class WrapRenderer {
     };
     const L = this.opts.length;
     const on = (id: string) => chapterEnabled(id, L, this.opts.chapters);
-    if (on("intro")) push({ kind: "intro", start: t, dur: 3 });
-    if (this.legs.length && on("journey")) push({ kind: "journey", start: t, dur: this.journeyLegTime + this.overviewDur });
+    const hold = (id: string) => chapterHold(id, this.opts.chapterHolds);
+    if (on("intro")) push({ kind: "intro", start: t, dur: 3 * hold("intro"), hold: hold("intro") });
+    if (this.legs.length && on("journey")) {
+      const h = hold("journey");
+      push({ kind: "journey", start: t, dur: (this.journeyLegTime + this.overviewDur) * h, hold: h });
+    }
     const slideDur = L === "long" ? 3.2 : 2.9;
     for (const slide of this.buildSlides()) {
       const id = GLOBE_SLIDE_CHAPTER[slide.id];
-      if (!id || on(id)) push({ kind: "slide", start: t, dur: slideDur, slide });
+      if (!id || on(id)) {
+        const h = id ? hold(id) : 1;
+        push({ kind: "slide", start: t, dur: slideDur * h, hold: h, slide });
+      }
     }
-    if (on("summary")) push({ kind: "outro", start: t, dur: 5 });
-    if (!sections.length) push({ kind: "outro", start: t, dur: 5 });
+    if (on("summary")) push({ kind: "outro", start: t, dur: 5 * hold("summary"), hold: hold("summary") });
+    if (!sections.length) push({ kind: "outro", start: t, dur: 5, hold: 1 });
     this.sections = sections;
     return t;
   }
@@ -772,11 +781,11 @@ export class WrapRenderer {
     const idx = this.sections.findIndex((s) => t >= s.start && t < s.start + s.dur);
     const i = idx < 0 ? this.sections.length - 1 : idx;
     const sec = this.sections[i];
-    const local = t - sec.start;
-    if (i > 0 && local < TRANSITION) {
+    const local = (t - sec.start) / sec.hold;
+    if (i > 0 && t - sec.start < TRANSITION) {
       const prev = this.sections[i - 1];
-      this.drawSection(ctx, prev, prev.dur - 1e-3);
-      const p = easeInOut(local / TRANSITION);
+      this.drawSection(ctx, prev, prev.dur / prev.hold - 1e-3);
+      const p = easeInOut((t - sec.start) / TRANSITION);
       ctx.save();
       ctx.beginPath();
       ctx.arc(this.W / 2, this.H / 2, p * Math.hypot(this.W, this.H) * 0.55 + 1, 0, Math.PI * 2);
@@ -791,11 +800,11 @@ export class WrapRenderer {
   private drawSection(ctx: CanvasRenderingContext2D, sec: Section, local: number) {
     switch (sec.kind) {
       case "intro":
-        return this.drawIntro(ctx, local, sec.dur);
+        return this.drawIntro(ctx, local, sec.dur / sec.hold);
       case "journey":
         return this.drawJourney(ctx, local);
       case "slide":
-        return this.drawSlide(ctx, sec.slide, local, sec.dur);
+        return this.drawSlide(ctx, sec.slide, local, sec.dur / sec.hold);
       case "outro":
         return this.drawOutro(ctx, local);
     }
@@ -1282,7 +1291,7 @@ export class WrapRenderer {
   legStart(tripId: string): number | null {
     const j = this.sections.find((sec) => sec.kind === "journey");
     const t = this.legTime(tripId);
-    return j && t != null ? j.start + t : null;
+    return j && t != null ? j.start + t * j.hold : null;
   }
 
   get introLength(): number {

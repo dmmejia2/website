@@ -4,6 +4,7 @@ import { geoGraticule10, geoNaturalEarth1, geoPath } from "d3-geo";
 import { buildTrip, importFile, withUniqueIds, type TripInput } from "./importer";
 import { airportOptions, describePlace, loadPlaces, resolvePlace } from "./places";
 import { loadMap, MODE_COLOR, WrapRenderer, type CameraMode, type Length, type MapData } from "./renderer";
+import { chapterHold } from "./chapters";
 import { FusionRenderer, FUSION_CHAPTERS } from "./renderer-c";
 import { DEFAULT_CARDS, DEFAULT_RECEIPT, FACT_GROUPS, FACTS, FACTS_BY_ID, resolveFacts } from "./facts";
 import { JournalRenderer } from "./renderer-journal";
@@ -50,6 +51,8 @@ interface Prefs {
   cards: string[];
   /** null = follow the Length preset. */
   chapters: Record<string, boolean> | null;
+  /** Chapter id → 0.7 shorter, 1 usual, 1.5 longer. Missing means usual. */
+  chapterHolds: Record<string, number>;
   sections: Record<string, boolean>;
   modes: Partial<Record<Mode, boolean>>;
   home: string;
@@ -76,6 +79,7 @@ const defaultPrefs = (): Prefs => ({
   receipt: [...DEFAULT_RECEIPT],
   cards: [...DEFAULT_CARDS],
   chapters: null,
+  chapterHolds: {},
   sections: Object.fromEntries(RECAP_SECTIONS.map(([id]) => [id, true])),
   modes: {},
   home: "",
@@ -169,6 +173,7 @@ function editionSettings(): SnapshotSettings {
     receipt: [...prefs.receipt],
     cards: [...prefs.cards],
     chapters: prefs.chapters ? { ...prefs.chapters } : null,
+    chapterHolds: { ...prefs.chapterHolds },
     sections: { ...prefs.sections },
     modes: { ...prefs.modes },
     home: prefs.home,
@@ -214,6 +219,13 @@ function applyEdition(s: SnapshotSettings) {
       if (typeof s.chapters[chapter.id] === "boolean") chapters[chapter.id] = s.chapters[chapter.id];
     }
     prefs.chapters = chapters;
+  }
+  prefs.chapterHolds = {};
+  if (s.chapterHolds) {
+    for (const chapter of FUSION_CHAPTERS) {
+      const hold = chapterHold(chapter.id, s.chapterHolds);
+      if (hold !== 1) prefs.chapterHolds[chapter.id] = hold;
+    }
   }
   if (s.sections) {
     for (const [id] of RECAP_SECTIONS) {
@@ -546,6 +558,7 @@ function wireControls() {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-t]");
     if (b) seek(Number(b.dataset.t) + 0.6);
   });
+  $("btn-make").addEventListener("click", () => void makeVideo());
   $("btn-video").addEventListener("click", () => void doExport());
   $("btn-poster").addEventListener("click", doPoster);
   $("btn-cancel").addEventListener("click", () => exportAbort?.abort());
@@ -608,6 +621,7 @@ function rebuild() {
     camera: state.camera,
     tagline: prefs.tagline,
     chapters: prefs.chapters ?? undefined,
+    chapterHolds: prefs.chapterHolds,
     facts: prefs.receipt,
     showPass: prefs.showPass,
     showHeader: prefs.showHeader,
@@ -620,6 +634,7 @@ function rebuild() {
   renderer =
     state.style === "globe" ? new WrapRenderer(stats, map, opts) : state.style === "journal" ? new JournalRenderer(stats, map, opts) : new FusionRenderer(stats, map, opts);
   playhead = playhead > 0 ? Math.min(playhead, renderer.duration) : 1.6;
+  forgetVideo();
   renderChapters();
   sizeCanvas();
 }
@@ -877,42 +892,67 @@ async function saveExcel() {
   toast("Saved the trips and every choice to Excel. Import that file later to get this exact setup back.");
 }
 
-/** Done in Customize: rebuild the preview from the start and produce a fresh video file. */
-async function finishCustomize() {
+/** Save settings: close Customize and show the updated video on the main preview. */
+function saveSettings() {
   rebuild();
   if (!renderer) return;
   seek(0);
   $("studio").scrollIntoView({ behavior: "smooth", block: "start" });
   setPlaying(true);
-  await doExport();
+  toast("Settings saved. The preview is showing this video.");
 }
 
-async function doExport() {
+let readyVideo: { blob: Blob; ext: string; key: string } | null = null;
+
+const videoKey = () =>
+  JSON.stringify({
+    settings: editionSettings(),
+    trips: state.trips.map((t) => t.id),
+  });
+
+function forgetVideo() {
+  if (readyVideo && readyVideo.key !== videoKey()) readyVideo = null;
+}
+
+/** Make now: render the current preview into a video file and keep it until Download. */
+async function makeVideo() {
   if (!renderer || exportAbort) return;
   setPlaying(false);
   const { exportVideo } = await import("./exporter");
   exportAbort = new AbortController();
   $("export-progress").hidden = false;
   $<HTMLButtonElement>("btn-video").disabled = true;
+  $<HTMLButtonElement>("btn-make").disabled = true;
+  const key = videoKey();
   try {
     const res = await exportVideo(
       renderer,
       (f) => {
         $("export-bar").style.width = `${Math.round(f * 100)}%`;
-        $("export-label").textContent = `Rendering… ${Math.round(f * 100)}%`;
+        $("export-label").textContent = `Making the video… ${Math.round(f * 100)}%`;
       },
       exportAbort.signal
     );
-    saveBlob(res.blob, `${fileStem()}.${res.ext}`);
-    $("export-note").textContent = res.note ?? `Saved a ${(res.blob.size / 1e6).toFixed(1)} MB ${res.ext.toUpperCase()}.`;
+    readyVideo = { blob: res.blob, ext: res.ext, key };
+    $("export-note").textContent = res.note ?? `Video ready · ${(res.blob.size / 1e6).toFixed(1)} MB ${res.ext.toUpperCase()}. Download video saves the file.`;
+    toast("The video is ready. Download video saves the file.");
   } catch (e) {
-    if ((e as Error).name !== "AbortError") $("export-note").textContent = `Export failed: ${(e as Error).message}`;
+    if ((e as Error).name !== "AbortError") $("export-note").textContent = `Couldn't make the video: ${(e as Error).message}`;
   } finally {
     exportAbort = null;
     $("export-progress").hidden = true;
     $<HTMLButtonElement>("btn-video").disabled = false;
+    $<HTMLButtonElement>("btn-make").disabled = false;
     draw();
   }
+}
+
+async function doExport() {
+  forgetVideo();
+  if (!readyVideo || readyVideo.key !== videoKey()) await makeVideo();
+  if (!readyVideo || readyVideo.key !== videoKey()) return;
+  saveBlob(readyVideo.blob, `${fileStem()}.${readyVideo.ext}`);
+  $("export-note").textContent = `Saved a ${(readyVideo.blob.size / 1e6).toFixed(1)} MB ${readyVideo.ext.toUpperCase()}.`;
 }
 
 function doPoster() {
@@ -1159,9 +1199,15 @@ function renderCustomize() {
     .join("") || `<li class="c-empty">Nothing selected.</li>`;
 
   // Video.
-  $("chapter-list").innerHTML = FUSION_CHAPTERS.map(
-    (c) => `<label class="c-check"><input type="checkbox" data-chapter="${c.id}" ${chapterOn(c.id) ? "checked" : ""} /> ${esc(c.label)}</label>`
-  ).join("");
+  $("chapter-list").innerHTML = FUSION_CHAPTERS.map((c) => {
+    const hold = chapterHold(c.id, prefs.chapterHolds);
+    const len = (v: number, label: string) =>
+      `<button type="button" data-hold="${c.id}" data-v="${v}" aria-pressed="${hold === v}">${label}</button>`;
+    return `<div class="c-chapter-row">
+      <label class="c-check"><input type="checkbox" data-chapter="${c.id}" ${chapterOn(c.id) ? "checked" : ""} /> ${esc(c.label)}</label>
+      <span class="c-hold" role="group" aria-label="Length of ${esc(c.label)}">${len(0.7, "Shorter")}${len(1, "Normal")}${len(1.5, "Longer")}</span>
+    </div>`;
+  }).join("");
   $("chapter-note").textContent = prefs.chapters
     ? "Custom chapter list. Choose “Follow Length setting” to go back to the presets."
     : `Following the Length setting (${state.length}). Ticking a box switches to a custom list.`;
@@ -1228,8 +1274,13 @@ function wireCustomize() {
   });
   $("custom-close").addEventListener("click", () => dlg.close());
   $("custom-done").addEventListener("click", () => {
+    dlg.dataset.keepPlaying = "1";
     dlg.close();
-    void finishCustomize();
+    saveSettings();
+  });
+  $("custom-make").addEventListener("click", () => {
+    dlg.close();
+    void makeVideo();
   });
   $("custom-save").addEventListener("click", () => void saveExcel());
   $("custom-reset").addEventListener("click", () => {
@@ -1272,6 +1323,16 @@ function wireCustomize() {
       }
       return;
     }
+    const holdBtn = t.closest<HTMLButtonElement>("[data-hold]");
+    if (holdBtn?.dataset.hold && holdBtn.dataset.v) {
+      const id = holdBtn.dataset.hold;
+      const v = Number(holdBtn.dataset.v);
+      if (v === 1) delete prefs.chapterHolds[id];
+      else prefs.chapterHolds[id] = v;
+      applyPrefs();
+      showInPreview(id);
+      return;
+    }
     const preset = t.closest<HTMLElement>("[data-preset]")?.dataset.preset;
     if (preset) {
       if (preset === "follow") prefs.chapters = null;
@@ -1282,7 +1343,13 @@ function wireCustomize() {
       applyPrefs();
     }
   });
-  dlg.addEventListener("close", () => setPlaying(false));
+  dlg.addEventListener("close", () => {
+    if (dlg.dataset.keepPlaying) {
+      delete dlg.dataset.keepPlaying;
+      return;
+    }
+    setPlaying(false);
+  });
   dlg.addEventListener("change", (e) => {
     const t = e.target as HTMLInputElement;
     // Which part of the video this control changes, so the live preview can jump there.

@@ -38,3 +38,12 @@ export function chapterEnabled(id: string, length: Length, chapters?: Record<str
   if (chapters && typeof chapters[id] === "boolean") return chapters[id];
   return FUSION_CHAPTERS.find((c) => c.id === id)?.presets.includes(length) ?? true;
 }
+
+/** How long a chapter runs compared with its normal length. 1 is the usual timing. */
+export const CHAPTER_HOLDS = [0.7, 1, 1.5] as const;
+export type ChapterHold = (typeof CHAPTER_HOLDS)[number];
+
+export function chapterHold(id: string, holds?: Record<string, number> | null): number {
+  const v = holds?.[id];
+  return v === 0.7 || v === 1.5 ? v : 1;
+}

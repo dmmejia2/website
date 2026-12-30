@@ -4,7 +4,7 @@
  */
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoProjection } from "d3-geo";
 import { airlineAccent, airlineLogoWidth, drawAirlineLogo } from "./airlines";
-import { chapterEnabled } from "./chapters";
+import { chapterEnabled, chapterHold } from "./chapters";
 import { drawAirliner, flightAlong, flightLift, ICONS, type CameraMode, type Length, type MapData } from "./renderer";
 import { dist, fmtDate, fmtHours, fmtInt, MONTHS, unitWords, WEEKDAYS, type WrapStats } from "./stats";
 import { MODE_LABEL, shortCode, type Mode, type Place, type Trip } from "./types";
@@ -17,6 +17,8 @@ export interface JournalOptions {
   pace: number;
   camera?: CameraMode;
   chapters?: Record<string, boolean>;
+  /** Chapter id → length multiplier. 0.7 is shorter, 1.5 is longer. */
+  chapterHolds?: Record<string, number>;
   showPass?: boolean;
   showHeader?: boolean;
   showLogos?: boolean;
@@ -251,6 +253,7 @@ interface Chapter {
   label: string;
   start: number;
   dur: number;
+  hold: number;
   draw: (ctx: CanvasRenderingContext2D, local: number, dur: number) => void;
 }
 
@@ -400,23 +403,25 @@ export class JournalRenderer {
     const L = this.opts.length;
     const slideDur = L === "long" ? 3.4 : 3.1;
     const list: Omit<Chapter, "start">[] = [];
-    const add = (label: string, dur: number, draw: Chapter["draw"]) => list.push({ label, dur, draw });
-
     const on = (id: string) => chapterEnabled(id, L, this.opts.chapters);
-    if (on("intro")) add("Cover", 3, (c, t, d) => this.drawCover(c, t, d));
-    if (this.legs.length && on("journey")) add("Journey", this.legTime + this.overviewDur, (c, t) => this.drawJourney(c, t));
-    if (on("distance")) add("Distance", slideDur, (c, t, d) => this.slideOdometer(c, t, d));
-    if (on("time")) add("Time", slideDur, (c, t, d) => this.slideTickets(c, t, d));
-    if (on("passport")) add("Passport", slideDur + 0.4, (c, t, d) => this.slidePassport(c, t, d));
-    if (on("departures") && (st.topAirports.length || st.places.length)) add("Departures", slideDur + 0.3, (c, t, d) => this.slideBoard(c, t, d));
-    if (on("route") && st.topRoute) add("Route", slideDur, (c, t, d) => this.slideRoute(c, t, d));
-    if (on("longest") && st.longest) add("Longest", slideDur, (c, t, d) => this.slideLongest(c, t, d));
-    if (on("calendar") && st.busiestMonth) add("Calendar", slideDur, (c, t, d) => this.slideCalendar(c, t, d));
-    if (on("compass") && st.extremes && st.home) add("Compass", slideDur, (c, t, d) => this.slideCompass(c, t, d));
-    if (on("facts")) add("Receipt", slideDur + 0.8, (c, t, d) => this.slideReceipt(c, t, d));
-    if (on("persona")) add("Persona", slideDur, (c, t, d) => this.slideTag(c, t, d));
-    if (on("passport_page") || on("summary")) add("Passport page", 5, (c, t) => this.drawOutro(c, t));
-    if (!list.length) add("Passport page", 5, (c, t) => this.drawOutro(c, t));
+    const add = (id: string, label: string, dur: number, draw: Chapter["draw"]) => {
+      const hold = chapterHold(id, this.opts.chapterHolds);
+      list.push({ label, dur: dur * hold, hold, draw });
+    };
+    if (on("intro")) add("intro", "Cover", 3, (c, t, d) => this.drawCover(c, t, d));
+    if (this.legs.length && on("journey")) add("journey", "Journey", this.legTime + this.overviewDur, (c, t) => this.drawJourney(c, t));
+    if (on("distance")) add("distance", "Distance", slideDur, (c, t, d) => this.slideOdometer(c, t, d));
+    if (on("time")) add("time", "Time", slideDur, (c, t, d) => this.slideTickets(c, t, d));
+    if (on("passport")) add("passport", "Passport", slideDur + 0.4, (c, t, d) => this.slidePassport(c, t, d));
+    if (on("departures") && (st.topAirports.length || st.places.length)) add("departures", "Departures", slideDur + 0.3, (c, t, d) => this.slideBoard(c, t, d));
+    if (on("route") && st.topRoute) add("route", "Route", slideDur, (c, t, d) => this.slideRoute(c, t, d));
+    if (on("longest") && st.longest) add("longest", "Longest", slideDur, (c, t, d) => this.slideLongest(c, t, d));
+    if (on("calendar") && st.busiestMonth) add("calendar", "Calendar", slideDur, (c, t, d) => this.slideCalendar(c, t, d));
+    if (on("compass") && st.extremes && st.home) add("compass", "Compass", slideDur, (c, t, d) => this.slideCompass(c, t, d));
+    if (on("facts")) add("facts", "Receipt", slideDur + 0.8, (c, t, d) => this.slideReceipt(c, t, d));
+    if (on("persona")) add("persona", "Persona", slideDur, (c, t, d) => this.slideTag(c, t, d));
+    if (on("passport_page") || on("summary")) add(on("passport_page") ? "passport_page" : "summary", "Passport page", 5, (c, t) => this.drawOutro(c, t));
+    if (!list.length) add("summary", "Passport page", 5, (c, t) => this.drawOutro(c, t));
 
     let t = 0;
     this.chaptersList = list.map((c) => {
@@ -432,27 +437,27 @@ export class JournalRenderer {
     let i = this.chaptersList.findIndex((c) => t >= c.start && t < c.start + c.dur);
     if (i < 0) i = this.chaptersList.length - 1;
     const ch = this.chaptersList[i];
-    const local = t - ch.start;
+    const local = (t - ch.start) / ch.hold;
     const TR = 0.5;
-    if (i > 0 && local < TR) {
+    if (i > 0 && t - ch.start < TR) {
       // Page-turn: the new chapter slides in from the right over the old one, with a soft shadow edge.
       const prev = this.chaptersList[i - 1];
-      prev.draw(ctx, prev.dur - 1e-3, prev.dur);
-      const p = easeInOut(local / TR);
+      prev.draw(ctx, prev.dur / prev.hold - 1e-3, prev.dur / prev.hold);
+      const p = easeInOut((t - ch.start) / TR);
       const x = (1 - p) * this.W;
       ctx.save();
       ctx.beginPath();
       ctx.rect(x, 0, this.W, this.H);
       ctx.clip();
       ctx.translate(x * 0.3, 0);
-      ch.draw(ctx, local, ch.dur);
+      ch.draw(ctx, local, ch.dur / ch.hold);
       ctx.restore();
       const g = ctx.createLinearGradient(x - 40 * this.s, 0, x, 0);
       g.addColorStop(0, "rgba(27,35,64,0)");
       g.addColorStop(1, "rgba(27,35,64,0.25)");
       ctx.fillStyle = g;
       ctx.fillRect(x - 40 * this.s, 0, 40 * this.s, this.H);
-    } else ch.draw(ctx, local, ch.dur);
+    } else ch.draw(ctx, local, ch.dur / ch.hold);
   }
 
   /* ---------------- Paper ---------------- */
@@ -1511,13 +1516,28 @@ export class JournalRenderer {
     };
     dash(y - 30 * s);
     const fs = Math.min(30 * s, lineH * 0.55);
+    const left = x + 48 * s;
+    const right = x + w - 48 * s;
+    const inner = right - left;
     for (const [k, v] of rows) {
-      txt(ctx, k, x + 50 * s, y + fs * 0.4, { family: MONO, weight: 500, size: fs, maxW: w * 0.5 });
-      ctx.font = `500 ${fs}px ${MONO}`;
-      const kw = Math.min(ctx.measureText(k).width, w * 0.5);
-      const vw = Math.min(ctx.measureText(v).width, w * 0.4);
-      txt(ctx, ".".repeat(60), x + 60 * s + kw, y + fs * 0.4, { family: MONO, weight: 500, size: fs, color: MUTED, maxW: w - 120 * s - kw - vw });
-      txt(ctx, v, x + w - 50 * s, y + fs * 0.4, { family: MONO, weight: 500, size: fs, align: "right", maxW: w * 0.4 });
+      let size = fs;
+      ctx.font = `500 ${Math.round(size)}px ${MONO}`;
+      let kw = ctx.measureText(k).width;
+      let vw = ctx.measureText(v).width;
+      while (size > 16 * s && kw + vw + 28 * s > inner) {
+        size -= 1;
+        ctx.font = `500 ${Math.round(size)}px ${MONO}`;
+        kw = ctx.measureText(k).width;
+        vw = ctx.measureText(v).width;
+      }
+      const labelMax = Math.max(inner * 0.42, inner - vw - 28 * s);
+      const valueMax = Math.max(inner * 0.36, inner - Math.min(kw, labelMax) - 28 * s);
+      txt(ctx, k, left, y + size * 0.4, { family: MONO, weight: 500, size, maxW: labelMax });
+      ctx.font = `500 ${Math.round(size)}px ${MONO}`;
+      const drawnLabel = Math.min(ctx.measureText(k).width, labelMax);
+      const drawnValue = Math.min(ctx.measureText(v).width, valueMax);
+      txt(ctx, ".".repeat(60), left + drawnLabel + 10 * s, y + size * 0.4, { family: MONO, weight: 500, size, color: MUTED, maxW: Math.max(0, inner - drawnLabel - drawnValue - 20 * s) });
+      txt(ctx, v, right, y + size * 0.4, { family: MONO, weight: 500, size, align: "right", maxW: valueMax });
       y += lineH;
     }
     dash(y - 10 * s);
