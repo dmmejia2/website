@@ -337,6 +337,8 @@
           <button type="button" role="tab" data-tab="recap" aria-selected="false">Recap page</button>
         </div>
 
+        <div class="c-custom-body">
+        <div class="c-custom-panels">
         <section class="c-tab-panel" data-panel="facts" role="tabpanel">
           <p class="c-hint">Choose what appears on the <b>receipt</b> (also the video's Fast facts slide) and in the <b>Highlights</b> cards. Values come from your current trips; facts your data can't answer are greyed out.</p>
           <div class="c-fact-tools">
@@ -411,6 +413,20 @@
           <h4>Sections on the recap page</h4>
           <div class="c-checks" id="section-list"></div>
         </section>
+        </div>
+        <aside class="c-custom-preview" aria-label="Live video preview">
+          <p class="c-custom-preview-h">Live preview</p>
+          <canvas id="custom-canvas" role="img" aria-label="Current video frame with your changes"></canvas>
+          <div class="c-custom-preview-row">
+            <button type="button" class="c-round" id="custom-play" aria-label="Play">
+              <svg class="i-play" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4.5v15l13-7.5z" /></svg>
+              <svg class="i-pause" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4h4v16H6zm8 0h4v16h-4z" /></svg>
+            </button>
+            <span id="custom-time">0:00 / 0:00</span>
+          </div>
+          <p class="c-hint" id="custom-chapter"></p>
+        </aside>
+        </div>
 
         <div class="c-dialog-foot">
           <button type="button" class="c-btn c-btn-quiet c-btn-sm" id="custom-reset">Reset all customizations</button>

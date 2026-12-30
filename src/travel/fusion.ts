@@ -531,6 +531,8 @@ function wireControls() {
   });
 
   $("btn-play").addEventListener("click", () => setPlaying(!playing));
+  $("custom-play").addEventListener("click", () => setPlaying(!playing));
+  $("custom-canvas").addEventListener("click", () => setPlaying(!playing));
   $("play-overlay").addEventListener("click", () => setPlaying(true));
   $("preview").addEventListener("click", () => setPlaying(!playing));
   $<HTMLInputElement>("scrub").addEventListener("input", (e) => renderer && seek((Number((e.target as HTMLInputElement).value) / 1000) * renderer.duration));
@@ -708,7 +710,79 @@ function sizeCanvas() {
   c.width = Math.round(w * dpr);
   c.height = Math.round(h * dpr);
   phone.classList.toggle("is-square", aspect > 0.9);
+  sizeDialogPreview();
   draw();
+}
+
+/** The Customize dialog's own preview, so changes are visible while the dialog covers the studio. */
+function sizeDialogPreview() {
+  if (!renderer) return;
+  const c = $<HTMLCanvasElement>("custom-canvas");
+  const aspect = renderer.W / renderer.H;
+  const portrait = aspect < 0.9;
+  const w = portrait ? 190 : aspect > 1.15 ? 340 : 260;
+  const h = w / aspect;
+  c.style.width = `${w}px`;
+  c.style.height = `${h}px`;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  c.width = Math.round(w * dpr);
+  c.height = Math.round(h * dpr);
+}
+
+function drawDialogPreview() {
+  if (!renderer || !$<HTMLDialogElement>("custom-dialog").open) return;
+  const c = $<HTMLCanvasElement>("custom-canvas");
+  if (!c.width) sizeDialogPreview();
+  const ctx = c.getContext("2d")!;
+  ctx.setTransform(c.width / renderer.W, 0, 0, c.height / renderer.H, 0, 0);
+  renderer.render(ctx, playhead);
+  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  $("custom-time").textContent = `${fmt(playhead)} / ${fmt(renderer.duration)}`;
+  const chs = renderer.chapters;
+  let cur = 0;
+  chs.forEach((ch, i) => {
+    if (playhead >= ch.start) cur = i;
+  });
+  $("custom-chapter").textContent = chs.length ? `Chapter ${cur + 1} of ${chs.length}: ${chs[cur].label}` : "";
+}
+
+/** Chapter labels differ between video styles; each customize control maps to the labels it affects. */
+const PREVIEW_LABELS: Record<string, string[]> = {
+  intro: ["Intro", "Cover"],
+  journey: ["Journey"],
+  distance: ["Distance"],
+  time: ["Time"],
+  passport: ["Passport", "Places"],
+  departures: ["Departures", "Top airport"],
+  route: ["Route"],
+  longest: ["Longest"],
+  calendar: ["Calendar", "Busiest month"],
+  carriers: ["Carriers"],
+  compass: ["Compass", "Farthest"],
+  facts: ["Fast facts", "Receipt"],
+  persona: ["Persona"],
+  summary: ["Summary", "Passport page"],
+  passport_page: ["Passport page"],
+};
+
+/** Jumps the preview to the part of the video a customize change affects. */
+function showInPreview(id: string) {
+  if (!renderer) return;
+  setPlaying(false);
+  const labels = PREVIEW_LABELS[id] ?? [];
+  const chs = renderer.chapters;
+  const i = chs.findIndex((c) => labels.includes(c.label));
+  if (i < 0) {
+    // The change removed this chapter (or this video style has no such chapter).
+    seek(Math.min(playhead, renderer.duration));
+    if (!chs.some((c) => labels.includes(c.label))) $("custom-chapter").textContent = `${$("custom-chapter").textContent} · that chapter isn't in this video`;
+    return;
+  }
+  const end = chs[i + 1]?.start ?? renderer.duration;
+  const span = end - chs[i].start;
+  // Journey changes show on a flight in progress; slides show once their entrance has finished.
+  const at = id === "journey" ? Math.min(span * 0.2, 6) : Math.min(1.6, span * 0.6);
+  seek(chs[i].start + at);
 }
 
 function draw() {
@@ -717,6 +791,7 @@ function draw() {
   const ctx = c.getContext("2d")!;
   ctx.setTransform(c.width / renderer.W, 0, 0, c.height / renderer.H, 0, 0);
   renderer.render(ctx, playhead);
+  drawDialogPreview();
   const f = playhead / renderer.duration;
   $<HTMLInputElement>("scrub").value = String(Math.round(f * 1000));
   $("track-fill").style.width = `${f * 100}%`;
@@ -749,8 +824,10 @@ function renderChapters() {
 
 function setPlaying(on: boolean) {
   playing = on && !!renderer;
-  $("btn-play").classList.toggle("is-playing", playing);
-  $("btn-play").setAttribute("aria-label", playing ? "Pause" : "Play");
+  for (const id of ["btn-play", "custom-play"]) {
+    $(id).classList.toggle("is-playing", playing);
+    $(id).setAttribute("aria-label", playing ? "Pause" : "Play");
+  }
   if (playing) {
     touch();
     if (renderer && playhead >= renderer.duration - 0.05) playhead = 0;
@@ -1110,6 +1187,8 @@ function openCustomize(tab = "facts") {
   renderCustomize();
   const dlg = $<HTMLDialogElement>("custom-dialog");
   if (!dlg.open) dlg.showModal();
+  sizeDialogPreview();
+  draw();
 }
 
 /** Apply a preference change everywhere. */
@@ -1152,6 +1231,7 @@ function wireCustomize() {
       if (act === "c-none") prefs.cards = [];
       if (act === "c-def") prefs.cards = [...DEFAULT_CARDS];
       applyPrefs();
+      if (act.startsWith("r-")) showInPreview("facts");
       return;
     }
     const mv = t.closest<HTMLButtonElement>("[data-move]");
@@ -1161,6 +1241,7 @@ function wireCustomize() {
       if (j >= 0 && j < prefs.receipt.length) {
         [prefs.receipt[i], prefs.receipt[j]] = [prefs.receipt[j], prefs.receipt[i]];
         applyPrefs();
+        showInPreview("facts");
         $("receipt-order").querySelectorAll<HTMLButtonElement>(`[data-move="${j}"][data-dir="${mv.dataset.dir}"]`)[0]?.focus();
       }
       return;
@@ -1175,14 +1256,19 @@ function wireCustomize() {
       applyPrefs();
     }
   });
+  dlg.addEventListener("close", () => setPlaying(false));
   dlg.addEventListener("change", (e) => {
     const t = e.target as HTMLInputElement;
+    // Which part of the video this control changes, so the live preview can jump there.
+    let preview = "";
     if (t.dataset.fact) {
       const key = t.dataset.list === "cards" ? "cards" : "receipt";
       prefs[key] = t.checked ? [...prefs[key].filter((id) => id !== t.dataset.fact), t.dataset.fact] : prefs[key].filter((id) => id !== t.dataset.fact);
+      if (key === "receipt") preview = "facts";
     } else if (t.dataset.chapter) {
       prefs.chapters = Object.fromEntries(FUSION_CHAPTERS.map((c) => [c.id, chapterOn(c.id)]));
       prefs.chapters[t.dataset.chapter] = t.checked;
+      preview = t.dataset.chapter;
     } else if (t.dataset.mode) {
       prefs.modes[t.dataset.mode as Mode] = t.checked;
     } else if (t.dataset.sect) {
@@ -1206,6 +1292,7 @@ function wireCustomize() {
     } else if (t.id === "opt-home") {
       prefs.home = (t as unknown as HTMLSelectElement).value;
     } else return;
+    if (t.id.startsWith("opt-show")) preview = "journey";
     // Re-rendering replaces the inputs; put focus back on the one just changed.
     const sel = ["fact", "list", "chapter", "mode", "sect"]
       .filter((k) => t.dataset[k])
@@ -1213,12 +1300,16 @@ function wireCustomize() {
       .join("");
     applyPrefs();
     if (sel) dlg.querySelector<HTMLElement>(sel)?.focus();
+    if (preview) showInPreview(preview);
   });
   let tagTimer = 0;
   $<HTMLInputElement>("opt-tagline").addEventListener("input", (e) => {
     prefs.tagline = (e.target as HTMLInputElement).value;
     clearTimeout(tagTimer);
-    tagTimer = window.setTimeout(rebuild, 300);
+    tagTimer = window.setTimeout(() => {
+      rebuild();
+      showInPreview("intro");
+    }, 300);
   });
   $<HTMLInputElement>("fact-search").addEventListener("input", (e) => {
     factQuery = (e.target as HTMLInputElement).value.trim();
