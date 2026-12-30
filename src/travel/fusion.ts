@@ -26,6 +26,7 @@ interface VideoRenderer {
   readonly posterTime: number;
   readonly chapters: { label: string; start: number }[];
   render(ctx: CanvasRenderingContext2D, time: number): void;
+  renderReceipt?(ctx: CanvasRenderingContext2D): void;
   legStart(tripId: string): number | null;
 }
 type Style = "fusion" | "globe" | "journal";
@@ -561,6 +562,8 @@ function wireControls() {
   $("btn-make").addEventListener("click", () => void makeVideo());
   $("btn-video").addEventListener("click", () => void doExport());
   $("btn-poster").addEventListener("click", doPoster);
+  $("btn-receipt").addEventListener("click", () => void doReceipt());
+  $("btn-receipt-export").addEventListener("click", () => void doReceipt());
   $("btn-cancel").addEventListener("click", () => exportAbort?.abort());
   window.addEventListener("resize", () => {
     sizeCanvas();
@@ -623,6 +626,7 @@ function rebuild() {
     chapters: prefs.chapters ?? undefined,
     chapterHolds: prefs.chapterHolds,
     facts: prefs.receipt,
+    allTrips: state.trips,
     showPass: prefs.showPass,
     showHeader: prefs.showHeader,
     showLogos: prefs.showLogos,
@@ -962,6 +966,29 @@ function doPoster() {
   c.height = renderer.H;
   renderer.render(c.getContext("2d")!, renderer.posterTime);
   c.toBlob((b) => b && saveBlob(b, `${fileStem()}.png`), "image/png");
+}
+
+async function doReceipt() {
+  if (!stats || !map) return;
+  await document.fonts.ready;
+  const c = document.createElement("canvas");
+  c.width = state.size[0];
+  c.height = state.size[1];
+  const ctx = c.getContext("2d")!;
+  if (state.style === "journal" && renderer?.renderReceipt) renderer.renderReceipt(ctx);
+  else {
+    const receipt = new FusionRenderer(stats, map, {
+      width: state.size[0],
+      height: state.size[1],
+      length: state.length,
+      name: state.name,
+      pace: state.pace,
+      facts: prefs.receipt,
+      allTrips: state.trips,
+    });
+    receipt.renderReceipt(ctx);
+  }
+  c.toBlob((b) => b && saveBlob(b, `${fileStem()}-receipt.png`), "image/png");
 }
 
 /* ---------------- Recap ---------------- */

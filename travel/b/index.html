@@ -163,6 +163,7 @@
           <h3>Print it</h3>
           <button type="button" class="jb-btn jb-btn-red jb-btn-block" id="btn-video">Download video</button>
           <button type="button" class="jb-btn jb-btn-cream jb-btn-block" id="btn-poster">Download passport page</button>
+          <button type="button" class="jb-btn jb-btn-cream jb-btn-block" id="btn-receipt-print">Download receipt image</button>
           <div class="jb-progress" id="export-progress" hidden>
             <div class="jb-progress-bar"><span id="export-bar"></span></div>
             <div class="jb-progress-row"><span id="export-label">Printing…</span><button type="button" id="btn-cancel">Cancel</button></div>
@@ -190,7 +191,10 @@
           <h3>Passport stamps</h3>
           <div class="jb-stamps" id="stamps"></div>
         </div>
-        <div class="jb-receipt" id="receipt"></div>
+        <div class="jb-receipt-wrap">
+          <div class="jb-receipt" id="receipt"></div>
+          <button type="button" class="jb-btn jb-btn-line jb-btn-block" id="btn-receipt">Download receipt image</button>
+        </div>
       </div>
     </section>
 

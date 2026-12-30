@@ -233,6 +233,7 @@
           <button type="button" class="c-btn c-btn-primary c-btn-block" id="btn-make">Make now</button>
           <button type="button" class="c-btn c-btn-block" id="btn-video">Download video</button>
           <button type="button" class="c-btn c-btn-block" id="btn-poster">Download summary image</button>
+          <button type="button" class="c-btn c-btn-block" id="btn-receipt-export">Download receipt image</button>
           <div class="c-progress" id="export-progress" hidden>
             <div class="c-progress-bar"><span id="export-bar"></span></div>
             <div class="c-progress-row"><span id="export-label">Rendering…</span><button type="button" id="btn-cancel">Cancel</button></div>
@@ -269,11 +270,14 @@
           <h3>How you moved</h3>
           <div class="c-modes" id="modes"></div>
         </div>
-        <div class="c-receipt" data-section="facts">
-          <h3>Fast facts</h3>
-          <button type="button" class="c-receipt-edit" data-customize="facts">Customize</button>
-          <dl class="c-facts" id="facts"></dl>
-          <p class="c-receipt-total"><span id="facts-total-label">Total miles</span><b id="facts-total"></b></p>
+        <div class="c-receipt-wrap" data-section="facts">
+          <div class="c-receipt">
+            <h3>Fast facts</h3>
+            <button type="button" class="c-receipt-edit" data-customize="facts">Customize</button>
+            <dl class="c-facts" id="facts"></dl>
+            <p class="c-receipt-total"><span id="facts-total-label">Total miles</span><b id="facts-total"></b></p>
+          </div>
+          <button type="button" class="c-btn c-btn-block" id="btn-receipt">Download receipt image</button>
         </div>
       </div>
       <div class="c-block" data-section="stamps">

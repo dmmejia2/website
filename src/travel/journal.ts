@@ -373,6 +373,8 @@ function wireControls() {
   });
   $("btn-video").addEventListener("click", () => void doExport());
   $("btn-poster").addEventListener("click", () => void doPoster());
+  $("btn-receipt").addEventListener("click", () => void doReceipt());
+  $("btn-receipt-print").addEventListener("click", () => void doReceipt());
   $("btn-cancel").addEventListener("click", () => exportAbort?.abort());
   window.addEventListener("resize", () => {
     sizeCanvas();
@@ -418,7 +420,7 @@ function rebuild() {
   stats = matchesFrozen(frozen, scored) ? frozen.stats : computeStats(trips, label);
   renderRecap(stats);
   if (!map) return;
-  renderer = new JournalRenderer(stats, map, { width: state.size[0], height: state.size[1], length: state.length, name: state.name, pace: state.pace, camera: state.camera });
+  renderer = new JournalRenderer(stats, map, { width: state.size[0], height: state.size[1], length: state.length, name: state.name, pace: state.pace, camera: state.camera, allTrips: state.trips });
   playhead = playhead > 0 ? Math.min(playhead, renderer.duration) : 1.8;
   renderChapters();
   sizeCanvas();
@@ -596,6 +598,16 @@ function doPoster() {
   c.height = renderer.H;
   renderer.render(c.getContext("2d")!, renderer.posterTime);
   c.toBlob((b) => b && saveBlob(b, `${fileStem()}-passport.png`), "image/png");
+}
+
+async function doReceipt() {
+  if (!renderer) return;
+  await document.fonts.ready;
+  const c = document.createElement("canvas");
+  c.width = renderer.W;
+  c.height = renderer.H;
+  renderer.renderReceipt(c.getContext("2d")!);
+  c.toBlob((b) => b && saveBlob(b, `${fileStem()}-receipt.png`), "image/png");
 }
 
 /* ---------------- Recap ---------------- */
